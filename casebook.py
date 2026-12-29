@@ -1,0 +1,166 @@
+"""Single writer across web and Fly automation processes. Keep evidence off the lab."""
+
+import argparse
+import datetime as dt
+import json
+import os
+import secrets
+from contextlib import contextmanager
+
+from detective import investigate
+from engine import HOME, trial
+from gateway import Box
+from planner import Planner
+from snapshots import read_pair
+
+
+def stamp():
+    return dt.datetime.now(dt.UTC)
+
+
+def write(path, case):
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(case, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp.replace(path)
+
+
+def past(box):
+    result = set()
+    for row in box.items(box.folder("Solved")):
+        if row["type"] == "file" and row["name"].endswith(".json"):
+            try:
+                memory = json.loads(box.get(row["id"], 4096))
+                if isinstance(memory, list):
+                    result.update(k for k in memory if isinstance(k, str))
+            except ValueError:
+                continue
+    return result
+
+
+def archive(box, case, folder, save):
+    parent = case.get("box") or box.folder(
+        "Cases" if case["opened"] else "Patrol", case["id"]
+    )
+    case["box"] = parent
+    known = {i["name"] for i in box.items(parent)}
+    for r in case["runs"]:
+        for name in ("checkout.webm", "checkout.png", "php.log"):
+            path = folder / str(r["n"]) / name
+            if not path.exists():
+                continue
+            remote = f"{r['n']:02d}-{name}"
+            if remote not in known:
+                data = path.read_bytes() or b"No PHP errors recorded.\n"
+                box.put(parent, remote, data)
+    if case.get("verdict") == "solved":
+        solved = box.folder("Solved")
+        name = case["id"] + ".json"
+        if name not in {i["name"] for i in box.items(solved)}:
+            box.put(
+                solved,
+                name,
+                json.dumps(
+                    [c["slug"] for c in case["cards"] if c["status"] == "guilty"]
+                ).encode(),
+            )
+    case.update(stage="Complete", archived=True)
+    if "report.json" not in known:
+        box.put(parent, "report.json", json.dumps(case, indent=2).encode())
+    save()
+
+
+@contextmanager
+def exclusive():
+    import fcntl
+
+    HOME.mkdir(exist_ok=True, parents=True)
+    with (HOME / ".lock").open("a") as f:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
+
+
+def execute(text, nightly=False, started=None):
+    with exclusive():
+        t = stamp()
+        token = t.strftime("%Y%m%dT%H%M%SZ-") + secrets.token_hex(2)
+        folder = HOME / token
+        folder.mkdir(mode=0o700)
+        case = {
+            "id": token,
+            "source": "nightly" if nightly else "owner",
+            "opened": not nightly,
+            "complaint": text,
+            "started": t.isoformat(),
+            "stage": "Checking Box backups",
+            "runs": [],
+            "cards": [],
+            "archived": False,
+            "verdict": None,
+        }
+
+        def save():
+            case["updated"] = stamp().isoformat()
+            write(folder / "report.json", case)
+
+        save()
+        if started:
+            started(token)
+
+        def play(s, g, swap, kind, n):
+            return trial(s, g, swap, kind, folder / str(n))
+
+        try:
+            box = Box()
+            good, current = read_pair(box)
+            planner = Planner()
+            investigate(case, good, current, planner, past(box), play, save)
+        except Exception as exc:
+            for r in case["runs"]:
+                if r["outcome"] == "running":
+                    r["outcome"] = "error"
+            case.update(
+                verdict="inconclusive",
+                stage="Interrupted",
+                detail="Infrastructure error during "
+                + case["stage"]
+                + ". No plugin verdict.",
+                error=type(exc).__name__,
+            )
+            save()
+            print(token, case["stage"], case["detail"], case["error"], flush=True)
+            raise
+        case.update(stage="Filing evidence in Box", finished=stamp().isoformat())
+        save()
+        try:
+            archive(box, case, folder, save)
+        except Exception as exc:
+            case.update(
+                stage="Archive pending", archived=False, error=type(exc).__name__
+            )
+            save()
+            raise
+        print(token, case["verdict"], case["model"], case["box"], flush=True)
+        return case
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    p = argparse.ArgumentParser()
+    a = p.add_mutually_exclusive_group(required=True)
+    a.add_argument("--nightly", action="store_true")
+    a.add_argument("--complaint")
+    a.add_argument("--refile")
+    args = p.parse_args()
+    if args.refile:
+        import re
+
+        if not re.fullmatch(r"\d{8}T\d{6}Z-[0-9a-f]{4}", args.refile):
+            p.error("Bad case identifier")
+        with exclusive():
+            path = HOME / args.refile / "report.json"
+            report = json.loads(path.read_text())
+            if report["stage"] != "Archive pending":
+                p.error("Only pending reports can be retried")
+            archive(Box(), report, path.parent, lambda: write(path, report))
+    else:
+        execute(args.complaint or "Nightly checkout patrol", args.nightly)

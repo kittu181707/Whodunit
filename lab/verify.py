@@ -94,6 +94,11 @@ def verify(kind):
             ).to_be_visible(timeout=20000)
             assert "order-received" in page.url
             expect(page.get_by_text("$10.80", exact=True).first).to_be_visible()
+            if kind == "coupon":
+                expect(page.locator("body")).to_contain_text(
+                    re.compile(r"Discount:\s*[-–−]\s*\$1\.20", re.IGNORECASE),
+                    use_inner_text=True,
+                )
             done()
             result["outcome"] = "pass"
         except (AssertionError, Error) as e:
