@@ -112,16 +112,23 @@ def discover():
 
 
 def upload_path(snippet):
-    # The Box API and the Fly gateway have different upload routes. Verify
-    # the mapping against Fly's live examples before sending any data.
+    # Fly's Box provider sometimes returns no examples. Its usage notes
+    # describe the prefix for direct uploads separately from the API.
     route = "/upload/files/content"
-    if route.lstrip("/") not in str(snippet):
-        details = request_list(V2, "/list?provider=box")
-        if not details or route.lstrip("/") not in json.dumps(details):
-            raise ProbeError(
-                "No verified Box upload route in Fly's examples. Review API Usage."
-            )
-    return route
+    if route.lstrip("/") in str(snippet):
+        return route
+    details = request_list(V2, "/list?provider=box") or {}
+    provider = details.get("provider")
+    if isinstance(provider, dict) and provider.get("provider") == "box":
+        if route.lstrip("/") in json.dumps(provider.get("examples")):
+            return route
+        presentation = provider.get("presentation")
+        if isinstance(presentation, dict):
+            for note in entries(presentation, "usage_notes"):
+                body = str(note.get("body", ""))
+                if "/2.0" in body and "/upload for direct uploads" in body:
+                    return route
+    raise ProbeError("No verified Box upload route. Review Fly's API Usage.")
 
 
 def upload(base, path, folder, content):

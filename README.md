@@ -52,7 +52,7 @@ python phase0/agent.py --org ORG --box-folder FOLDER_ID
 ```
 
 Use a numeric folder ID for the demo. The second command checks the
-[gateway examples](https://docs.fly.io/sprites/sprites-2/connectors) for
+[gateway examples and provider notes](https://docs.fly.io/sprites/sprites-2/connectors) for
 the Box upload route before transmitting anything. Box uses a separate
 [upload host](https://developer.box.com/reference/post-files-content).
 The probe sends the file through the gateway with metadata first and a known

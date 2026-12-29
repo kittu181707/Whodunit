@@ -118,6 +118,21 @@ class GatewayTests(unittest.TestCase):
         with self.assertRaises(probe.ProbeError):
             probe.upload_path("")
 
+    @patch("phase0.probe.request_list")
+    def test_provider_notes_with_empty_examples(self, fetch):
+        note = {"body": "Use /2.0 for the Box API and /upload for direct uploads."}
+        metadata = {
+            "provider": "box",
+            "examples": [],
+            "presentation": {"usage_notes": [note]},
+        }
+        fetch.return_value = {"provider": metadata}
+        self.assertEqual(probe.upload_path(""), "/upload/files/content")
+        fetch.assert_called_once_with(probe.V2, "/list?provider=box")
+        metadata["provider"] = "other"
+        with self.assertRaises(probe.ProbeError):
+            probe.upload_path("")
+
     @patch("phase0.probe.http.client.HTTPSConnection")
     @patch("phase0.probe.http.client.HTTPConnection")
     def test_multipart_and_signed_redirect(self, http, https):
