@@ -7,9 +7,9 @@ without touching the live store.
 
 ## Phase 0 · Fly and Box risk checks
 
-This checkout contains the first two probes. The first checks the Sprite and
-its connector access. The second writes one 30 MB test file to Box and checks
-the downloaded bytes. Neither runs an agent or creates a store or lab.
+The Phase 0 scripts test connector access, a 30 MB Box transfer, a private
+WooCommerce checkout, checkpoint recovery, and isolation. These are scripted
+infrastructure checks. There is no LLM, order submission or live store in this phase.
 
 ### 1. Check the agent Sprite
 
@@ -65,17 +65,95 @@ Each successful upload leaves a uniquely named `whodunit-probe-*.bin` in Box.
 The connector does not support deletion. Remove the file in Box when finished.
 Stop on any transfer failure before creating the lab.
 
-### Lab control options · decision pending
+### 3. Build a disposable checkout lab
 
-1. Check the live catalog for a Sprites admin connector and verify that it
-   supports lab-only restore and exec. Fly's listed Machines connector targets
-   the Machines API. Its presence alone cannot confirm Sprites access.
-2. Evaluate [service grants](https://docs.fly.io/sprites/sprites-2/internal-network)
-   for `sprite.restore` and `sprite.exec` from the agent to the lab. Grants
-   survive a checkpoint restore. Test both operations with egress blocked
-   before relying on them.
-3. If neither route works, discuss a [scoped token](https://docs.fly.io/sprites/sprites-2/scoped-tokens)
-   with the owner before creating or placing a credential anywhere.
+The commands below use Bash with flyctl v0.5.43, an authenticated local
+profile and an explicit organization. Run them from this directory. Inspect
+the full inventory first. Stop if there are already three Sprites or if the
+lab name is in use. These install steps assume a fresh default Ubuntu Sprites
+2 image with systemd and zero authorized connectors.
+
+```bash
+ORG=your-org-slug
+LAB=whodunit-lab
+AGENT=whodunit-agent
+flyctl sprites list -o "$ORG" --json
+```
+
+The example limits for this project are monthly estimates before credits.
+They do not cap organization spending.
+
+```bash
+flyctl sprites create -o "$ORG" "$LAB" --skip-console --no-start --label whodunit-lab
+flyctl sprites spend-limit set -o "$ORG" "$LAB" 0.40
+flyctl sprites spend-limit set -o "$ORG" "$AGENT" 0.10
+lab_exec() { flyctl sprites exec -o "$ORG" -s "$LAB" --no-port-forward -- "$@"; }
+agent_exec() { flyctl sprites exec -o "$ORG" -s "$AGENT" --no-port-forward -- "$@"; }
+tar -C phase0/lab -cf - . | flyctl sprites exec -o "$ORG" -s "$LAB" --stdin --no-port-forward -- sh -c 'mkdir -p ~/whodunit && tar -C ~/whodunit -xf -'
+lab_exec bash /home/sprite/whodunit/install.sh
+lab_exec bash /home/sprite/whodunit/site.sh
+lab_exec /home/sprite/whodunit/.venv/bin/python /home/sprite/whodunit/checkout.py
+```
+
+MariaDB uses Unix socket authentication. The PHP development server listens
+only on loopback. The local fixture disables mail and supplies a virtual item
+for the cart. Playwright must see the product, email input, cash on delivery,
+and Place Order button. The page's HTTP status alone is insufficient.
+
+### 4. Checkpoint and recover
+
+Only run the following destructive test on the disposable lab. It intentionally
+changes the site title and moves the front controller. Restoring replaces all
+writable disk changes since the checkpoint. Save all evidence on the agent.
+
+```bash
+lab_exec sudo systemctl stop whodunit-web mariadb
+lab_exec sync
+flyctl sprites checkpoint create -o "$ORG" -s "$LAB" --comment golden --json
+flyctl sprites checkpoint list -o "$ORG" -s "$LAB" --json
+```
+
+Set `GOLDEN` to the returned checkpoint ID. The comment is a human label.
+
+```bash
+GOLDEN=v1  # replace with the actual checkpoint ID
+lab_exec sudo systemctl start whodunit-web
+lab_exec bash -ec 'cd ~/whodunit/site && wp option update blogname BROKEN-SNAPSHOT-CHECK && mv index.php index.php.disabled'
+lab_exec curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8080/
+lab_exec sudo systemctl stop whodunit-web mariadb
+time flyctl sprites restore -o "$ORG" -s "$LAB" --yes "$GOLDEN"
+lab_exec systemctl is-active whodunit-web mariadb
+lab_exec bash -ec 'cd ~/whodunit/site && test -f index.php && wp option get blogname'
+lab_exec /home/sprite/whodunit/.venv/bin/python /home/sprite/whodunit/checkout.py
+```
+
+### 5. Verify isolation and control from the agent
+
+The live catalog did not expose a Sprites admin connector. We use native
+[service grants](https://docs.fly.io/sprites/sprites-2/internal-network)
+from the named agent to the named lab. The agent can execute commands and
+restore the lab, so keep the agent private. Neither Sprite needs a Fly token.
+The lab should have no Box connection. Apply the
+[egress policy](https://docs.fly.io/sprites/sprites-2/egress-policies) from
+the workstation. Its first application restarts the lab.
+
+```bash
+lab_exec curl -sS -o /dev/null -w '%{http_code}\n' https://example.com/
+flyctl sprites grants create -o "$ORG" whodunit-exec --source "$AGENT" --target "$LAB/sprite.exec"
+flyctl sprites grants create -o "$ORG" whodunit-restore --source "$AGENT" --target "$LAB/sprite.restore"
+lab_exec sudo systemctl stop whodunit-web mariadb
+flyctl sprites network-policy set -o "$ORG" "$LAB" --file phase0/lab/deny-all.json --yes
+agent_exec sprite-env sprite exec "$LAB" --no-stream -- sudo systemctl stop whodunit-web mariadb
+agent_exec sprite-env sprite restore "$LAB" "$GOLDEN"
+flyctl sprites network-policy show -o "$ORG" "$LAB" --json
+flyctl sprites exec -o "$ORG" -s "$AGENT" --no-port-forward --stdin -- python3 - < phase0/verify_lab.py
+flyctl sprites api -o "$ORG" "/v1/sprites/$LAB/policy/network/audit" -H 'Sprites-Api-Version: 2026-12-01'
+```
+
+Check for an event with authority `example.com`, decision `deny`, and reason
+`policy_denied`. The [audit export](https://docs.fly.io/sprites/api/2026-12-01/network-policy/export-the-egress-audit)
+can lag by about a minute. A DNS error alone does not establish why it failed.
+The agent writes the screenshot and JSON summary under `~/whodunit/evidence/`.
 
 ### Offline verification
 

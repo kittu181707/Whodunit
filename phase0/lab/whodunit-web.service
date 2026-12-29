@@ -1,0 +1,18 @@
+[Unit]
+Description=Whodunit loopback-only WordPress checkout lab
+Requires=mariadb.service
+After=mariadb.service
+
+[Service]
+User=sprite
+WorkingDirectory=/home/sprite/whodunit/site
+Environment=PHP_CLI_SERVER_WORKERS=3
+ExecStart=/usr/bin/php -d memory_limit=384M -d display_errors=Off -d sendmail_path=/bin/false -S 127.0.0.1:8080
+Restart=on-failure
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/home/sprite/whodunit/site/wp-content
+
+[Install]
+WantedBy=multi-user.target
