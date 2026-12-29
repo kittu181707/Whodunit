@@ -99,7 +99,9 @@ class Planner:
             ["coupon", "checkout"],
         )
         discount = re.search(
-            r"discount|coupon|voucher|promo|code|price|total|save\d+", text, re.IGNORECASE
+            r"discount|coupon|voucher|promo|code|price|total|save\d+",
+            text,
+            re.IGNORECASE,
         )
         order = re.search(
             r"checkout|payment|paying|order|cart|purchase|buy", text, re.IGNORECASE

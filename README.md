@@ -1,165 +1,107 @@
 # Whodunit
 
-A small store can lose orders for hours before anyone notices a broken checkout.
-Whodunit aims to replay checkout on an isolated copy of a WooCommerce store,
-test which plugin changes triggered the failure, and give the owner evidence
-without touching the live store.
+A small shop can lose orders all night after a plugin update. Rolling back the whole shop can erase new orders. Whodunit replays checkout in an isolated WooCommerce copy, compares changes one at a time and gives the owner a report with recordings. No experiment writes to the store.
 
-## Phase 0 · Fly and Box risk checks
+> Your checkout broke last night. By breakfast, the case is solved.
 
-The Phase 0 scripts test connector access, a 30 MB Box transfer, a private
-WooCommerce checkout, checkpoint recovery, and isolation. These are scripted
-infrastructure checks. There is no LLM, order submission or live store in this phase.
+## What runs where
 
-### 1. Check the agent Sprite
+| Private Sprite | Work | Access |
+| --- | --- | --- |
+| whodunit-store | A disposable shop with four products, SAVE10, three fictional past customers and their orders | Box connector, general egress denied |
+| whodunit-agent | FastAPI board, model decisions, case memory, scheduling and evidence | Box connector, optional OpenRouter, native exec and restore grants to the lab |
+| whodunit-lab | MariaDB, WordPress, WooCommerce and Playwright | No connectors, deny-all external egress |
 
-Use Python 3.10+ and [flyctl](https://docs.fly.io/flyctl/install) v0.5.34+
-with your local Fly login. Review the [Free plan](https://docs.fly.io/about/free-plan)
-before creating any resources. Exhausting the monthly allowance can move the
-organization to Developer and trigger charges for the full month.
+The store sends a SQL dump, a ZIP of plugins and active theme, then a manifest with versions, active plugins, hashes and schema observations to Box. The agent takes the latest complete backup and the preceding good control. It checks file sizes and hashes, rejects unsafe ZIP entries and sends a compressed bundle via the native execution grant. The lab independently checks the golden WooCommerce and theme files before reusing them. It loads the database and checks runtime versions, plugin versions and activation before visiting the loopback checkout. Every attempt starts with a fresh disk restore. Recordings, screenshots and PHP errors leave the lab before the next restore.
 
-From this directory, substitute your organization slug for `ORG`. If your
-current flyctl is older, pass `--fly PATH_TO_FLYCTL` to the script.
+**The board** accepts a complaint and shows the control, three or four suspects, the latest checkout, previous reversions, available videos, exact version changes and links to the original Box evidence. An owner can open the last patrol independently of the case history. Only the verifier can mark a checkout as passing.
 
-```sh
-python phase0/agent.py --org ORG --create
-```
+**The planner** classifies the complaint, picks the next single reversion from permitted IDs and drafts a short owner note. A keyword check catches obvious payment and discount misclassifications. The deterministic verdict is displayed separately. A local Qwen3 0.6B model was used for the live demo. A single [OpenRouter connector](https://docs.fly.io/sprites/sprites-2/connectors) is detected automatically and tried first with [free routing](https://openrouter.ai/docs/guides/routing/routers/free-router). That path has not been verified live. A connector sends the complaint and compact observations to the model provider. Plugin source, SQL and logs never enter the model prompt. Without an available model the app labels the scripted fallback.
 
-The runner counts all Sprites, including sleeping ones. It reuses
-`whodunit-agent` when present and refuses to create a fourth Sprite. Omit
-`--create` on later checks. The runner streams only the probe source over stdin
-using [fly sprites exec](https://docs.fly.io/sprites/quickstart).
+**The experiment budget** is 12 individual browser attempts. A healthy patrol uses two and opens no case. For an owner complaint the known-good copy must pass twice and the latest must fail twice at the same step. Otherwise the agent reports that it could not reproduce the regression or that results are inconclusive. A previous conviction in Box moves that plugin to the front. Each changed version is reversed separately, twice, keeping the latest database. One successful reversion implicates one update. Two successful reversions implicate an interaction, provided all other reversions preserve the failure. This inference assumes one consistent fault and no higher-order or masking behavior. A changed failure step, flaky result or unsupported comparison stops the investigation. The agent never applies a fix.
 
-The probe asks the internal gateway for its connector list, then checks the
-legacy URL. A 404 from the second URL is expected on Sprites 2. If only the
-legacy gateway works, stop and review the [organization settings](https://docs.fly.io/sprites/sprites-2/overview).
-The probe accepts a single connected Box account and uses its returned
-`gateway_base_url`. It prints provider names without credentials or signed links.
+## Run locally for development
 
-### 2. Authorize Box and test the transfer
-
-In the [Fly dashboard](https://fly.io/dashboard), open the organization,
-then **Sprites → Connectors → Add connector → Box**. Use a dedicated demo
-account if possible. The [Box connector](https://fly.io/sprites/ecosystem/)
-has account-wide read and write access, even when you specify a folder ID.
-After OAuth, disable **Allow all sprites**, set the name prefix to
-`whodunit-agent`, check the authorized list, and save. Keep the lab excluded.
-No Box API key belongs on the Sprite.
+Use Python 3.12. The test suite needs only the standard library. Synthetic tests cover every single update and pair among three and four candidates. They do not constitute a live conflict.
 
 ```sh
-python phase0/agent.py --org ORG
-python phase0/agent.py --org ORG --box-folder FOLDER_ID
+python -m unittest discover -s tests -b
+python -m pip install -r requirements.txt
+WHODUNIT_REVIEW=/absolute/path/to/cases python -m uvicorn server:app --host 127.0.0.1
 ```
 
-Use a numeric folder ID for the demo. The second command checks the
-[gateway examples and provider notes](https://docs.fly.io/sprites/sprites-2/connectors) for
-the Box upload route before transmitting anything. Box uses a separate
-[upload host](https://developer.box.com/reference/post-files-content).
-The probe sends the file through the gateway with metadata first and a known
-content length. It reports [download redirects](https://developer.box.com/reference/get-files-id-content),
-follows HTTPS redirects only to `dl.boxcloud.com`, and compares both size and
-SHA-256. A direct 200 means the client saw no redirect. It cannot establish
-what happened upstream.
+Run commands from the repository root. A review directory contains a subdirectory per case with report.json and numbered folders for each attempt. An empty directory shows the empty state. Review mode is read-only. Use a private Sprite for real investigations.
 
-Each successful upload leaves a uniquely named `whodunit-probe-*.bin` in Box.
-The connector does not support deletion. Remove the file in Box when finished.
-Stop on any transfer failure before creating the lab.
+## Provision the demo once
 
-### 3. Build a disposable checkout lab
-
-The commands below use Bash with flyctl v0.5.43, an authenticated local
-profile and an explicit organization. Run them from this directory. Inspect
-the full inventory first. Stop if there are already three Sprites or if the
-lab name is in use. These install steps assume a fresh default Ubuntu Sprites
-2 image with systemd and zero authorized connectors.
+1. Follow [the Phase 0 runbook](phase0/SETUP.md) from the repository root. Use flyctl 0.5.34+ and [Sprites 2](https://docs.fly.io/sprites/sprites-2/overview). Confirm the Box probe, the two grants, the golden lab checkpoint and the network audit. Use the actual checkpoint ID in engine.py if it differs from v1. Keep all three URLs private. Set spending limits appropriate to your [Fly plan](https://docs.fly.io/about/free-plan/).
+2. Check the complete inventory including suspended Sprites. Fork the store only if absent and there is a third slot. Do not provision a fourth Sprite.
 
 ```bash
 ORG=your-org-slug
-LAB=whodunit-lab
 AGENT=whodunit-agent
+LAB=whodunit-lab
+STORE=whodunit-store
 flyctl sprites list -o "$ORG" --json
+flyctl sprites fork -o "$ORG" "$LAB" --checkpoint v1 --name "$STORE" --json
+flyctl sprites labels add -o "$ORG" whodunit-box "$AGENT" "$STORE"
+flyctl sprites network-policy show -o "$ORG" "$STORE" --json
 ```
 
-The example limits for this project are monthly estimates before credits.
-They do not cap organization spending.
+Verify the store inherited deny-all egress. Apply phase0/lab/deny-all.json to the store if necessary. In the dashboard set the Box connector prefix to whodunit- and require the whodunit-box label. Confirm only the store and agent are listed. This demo uses a dedicated Box account because the connector has account-wide read and write access. Keep all keys in Fly's connector setup. Restrict any OpenRouter connection to the agent.
+
+3. Install the official WordPress packages and capture the two snapshots. This is initial fixture setup on the demo store only. These three routine plugin updates are a control exercise. The folder label “broken” does not assert an observed failure.
 
 ```bash
-flyctl sprites create -o "$ORG" "$LAB" --skip-console --no-start --label whodunit-lab
-flyctl sprites spend-limit set -o "$ORG" "$LAB" 0.40
-flyctl sprites spend-limit set -o "$ORG" "$AGENT" 0.10
-lab_exec() { flyctl sprites exec -o "$ORG" -s "$LAB" --no-port-forward -- "$@"; }
-agent_exec() { flyctl sprites exec -o "$ORG" -s "$AGENT" --no-port-forward -- "$@"; }
-tar -C phase0/lab -cf - . | flyctl sprites exec -o "$ORG" -s "$LAB" --stdin --no-port-forward -- sh -c 'mkdir -p ~/whodunit && tar -C ~/whodunit -xf -'
-lab_exec bash /home/sprite/whodunit/install.sh
-lab_exec bash /home/sprite/whodunit/site.sh
-lab_exec /home/sprite/whodunit/.venv/bin/python /home/sprite/whodunit/checkout.py
+python ops/deploy.py store --org "$ORG" --with-fixtures
+flyctl sprites exec -o "$ORG" -s "$STORE" --no-port-forward -- bash -lc '
+  set -eu
+  cd ~/whodunit/site
+  wp config set WP_HTTP_BLOCK_EXTERNAL true --raw
+  wp eval-file ../app/store/seed.php
+  wp plugin install "$HOME"/whodunit/app/fixtures/good/*.zip --activate --force
+  cd ../app
+  python3 -m store.backup good
+  python3 -m store.backup broken --upgrade fixtures/broken/*.zip
+'
 ```
 
-MariaDB uses Unix socket authentication. The PHP development server listens
-only on loopback. The local fixture disables mail and supplies a virtual item
-for the cart. Playwright must see the product, email input, cash on delivery,
-and Place Order button. The page's HTTP status alone is insufficient.
+For later snapshots use `python3 -m store.backup current` in the store's app directory. To measure migrations take the good backup immediately before the update batch and use the upgrade flag with one ZIP per plugin. Each backup stays under 49 MB per file. A completed snapshot becomes available when its manifest lands.
 
-### 4. Checkpoint and recover
-
-Only run the following destructive test on the disposable lab. It intentionally
-changes the site title and moves the front controller. Restoring replaces all
-writable disk changes since the checkpoint. Save all evidence on the agent.
+4. Deploy the agent. The optional [local model](https://huggingface.co/Qwen/Qwen3-0.6B-GGUF) uses a pinned 639 MB download with SHA-256 verification. Omit the local-model step to use only the connector or the scripted fallback.
 
 ```bash
-lab_exec sudo systemctl stop whodunit-web mariadb
-lab_exec sync
-flyctl sprites checkpoint create -o "$ORG" -s "$LAB" --comment golden --json
-flyctl sprites checkpoint list -o "$ORG" -s "$LAB" --json
+python ops/deploy.py agent --org "$ORG"
+flyctl sprites exec -o "$ORG" -s "$AGENT" --no-port-forward -- bash -lc '
+  cd ~/whodunit
+  uv venv --python 3.12 .venv
+  uv pip install --python .venv/bin/python -r app/requirements.txt
+'
+flyctl sprites exec -o "$ORG" -s "$AGENT" --no-port-forward --stdin -- bash -s < ops/local-model.sh
+ROOT=/home/sprite/whodunit
+flyctl sprites services register -o "$ORG" "$AGENT" http --port 8080 --cwd "$ROOT/app" -- "$ROOT/.venv/bin/python" -m uvicorn server:app --host 0.0.0.0 --port 8080
+flyctl sprites info -o "$ORG" "$AGENT"
 ```
 
-Set `GOLDEN` to the returned checkpoint ID. The comment is a human label.
+Open the authenticated URL as an admin and use **New case**. For a terminal run use the following command.
 
 ```bash
-GOLDEN=v1  # replace with the actual checkpoint ID
-lab_exec sudo systemctl start whodunit-web
-lab_exec bash -ec 'cd ~/whodunit/site && wp option update blogname BROKEN-SNAPSHOT-CHECK && mv index.php index.php.disabled'
-lab_exec curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8080/
-lab_exec sudo systemctl stop whodunit-web mariadb
-time flyctl sprites restore -o "$ORG" -s "$LAB" --yes "$GOLDEN"
-lab_exec systemctl is-active whodunit-web mariadb
-lab_exec bash -ec 'cd ~/whodunit/site && test -f index.php && wp option get blogname'
-lab_exec /home/sprite/whodunit/.venv/bin/python /home/sprite/whodunit/checkout.py
+flyctl sprites exec -o "$ORG" -s "$AGENT" --no-port-forward -- "$ROOT/.venv/bin/python" "$ROOT/app/casebook.py" --complaint "Coupons stopped working"
 ```
 
-### 5. Verify isolation and control from the agent
-
-The live catalog did not expose a Sprites admin connector. We use native
-[service grants](https://docs.fly.io/sprites/sprites-2/internal-network)
-from the named agent to the named lab. The agent can execute commands and
-restore the lab, so keep the agent private. Neither Sprite needs a Fly token.
-The lab should have no Box connection. Apply the
-[egress policy](https://docs.fly.io/sprites/sprites-2/egress-policies) from
-the workstation. Its first application restarts the lab.
+5. Set up [nightly patrol](https://docs.fly.io/sprites/sprites-2/automations). Run once while paused. Wait for the latest finished timestamp and a zero exit code before resuming.
 
 ```bash
-lab_exec curl -sS -o /dev/null -w '%{http_code}\n' https://example.com/
-flyctl sprites grants create -o "$ORG" whodunit-exec --source "$AGENT" --target "$LAB/sprite.exec"
-flyctl sprites grants create -o "$ORG" whodunit-restore --source "$AGENT" --target "$LAB/sprite.restore"
-lab_exec sudo systemctl stop whodunit-web mariadb
-flyctl sprites network-policy set -o "$ORG" "$LAB" --file phase0/lab/deny-all.json --yes
-agent_exec sprite-env sprite exec "$LAB" --no-stream -- sudo systemctl stop whodunit-web mariadb
-agent_exec sprite-env sprite restore "$LAB" "$GOLDEN"
-flyctl sprites network-policy show -o "$ORG" "$LAB" --json
-flyctl sprites exec -o "$ORG" -s "$AGENT" --no-port-forward --stdin -- python3 - < phase0/verify_lab.py
-flyctl sprites api -o "$ORG" "/v1/sprites/$LAB/policy/network/audit" -H 'Sprites-Api-Version: 2026-12-01'
+flyctl sprites automations create -o "$ORG" "$AGENT" nightly --paused --after sleep_if_woken --cron '15 2 * * *' --timezone Asia/Kolkata --exec --timeout 25m -- "$ROOT/.venv/bin/python" "$ROOT/app/casebook.py" --nightly
+flyctl sprites automations run -o "$ORG" "$AGENT" nightly
+flyctl sprites automations get -o "$ORG" "$AGENT" nightly --json
+flyctl sprites automations resume -o "$ORG" "$AGENT" nightly
 ```
 
-Check for an event with authority `example.com`, decision `deny`, and reason
-`policy_denied`. The [audit export](https://docs.fly.io/sprites/api/2026-12-01/network-policy/export-the-egress-audit)
-can lag by about a minute. A DNS error alone does not establish why it failed.
-The agent writes the screenshot and JSON summary under `~/whodunit/evidence/`.
+Patrol reads the latest available Box backup. Taking a new store snapshot is a separate action. Use `flyctl sprites automations pause -o "$ORG" "$AGENT" nightly` to conserve the remaining trial. A lock prevents concurrent restores. Retry an interrupted Box upload with `casebook.py --refile CASE_ID` on the agent for a report marked Archive pending.
 
-### Offline verification
+## Limits and verification
 
-```sh
-python -m unittest discover -s tests -vb
-```
+This is a private, single-store hackathon demo. It expects the seeded virtual product, plain permalinks, USD, guest billing, an unchanged loopback fixture, and cash on delivery. Mail is blocked. No real customers, banking credentials, arbitrary sites or multisite are supported. Only plugin folders with existing version changes are candidates. Missing or changed schema signals are warnings. Deferred or data-only migrations may be missed, so never treat a successful lab reversion as approval for a production downgrade. The SQL dump and PHP execute inside the disposable lab. Checksums catch transfer errors but do not authenticate a malicious backup. Keep the Box account and both trusted Sprites private.
 
-These tests use fixtures and a local HTTP server. Only a live run from
-`whodunit-agent` can validate the gateway, Box access, and redirect behavior.
+The live control and updated backups each passed twice with a $12.00 notebook, $1.20 off and a $10.80 order confirmation. The scheduled patrol also passed twice. There was no live failing pair to attribute. The teammate's separate conflict is outside this repository. No real failure or fix recording is claimed.
