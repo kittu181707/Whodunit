@@ -1,6 +1,5 @@
 """Read only complete backup pairs. Treat every archive member as untrusted."""
 
-import hashlib
 import io
 import json
 import re
@@ -9,6 +8,7 @@ import zipfile
 from pathlib import Path
 
 from gateway import LIMIT, sha
+from lab.trees import tree_digest
 
 STAMP = re.compile(r"\d{8}T\d{6}Z-(good|current|broken)")
 ROOT = Path(__file__).parent
@@ -128,9 +128,11 @@ def compatible(good, current):
     )
 
 
-def bundle(snapshot, good, swap, kind):
+def bundle(snapshot, good, swap, kind, baseline=None, installed=None):
     cfg = {k: snapshot.m[k] for k in ("active", "theme", "wordpress", "php")}
-    cfg.update(plugins=dict(snapshot.m["plugins"]), kind=kind, reuse={})
+    cfg.update(
+        plugins=dict(snapshot.m["plugins"]), kind=kind, baseline=baseline, reuse={}
+    )
     members = snapshot.members.copy()
     for slug in swap:
         prefix = f"wp-content/plugins/{slug}/"
@@ -142,17 +144,13 @@ def bundle(snapshot, good, swap, kind):
             raise ValueError("Missing previous plugin files")
         members.update(prior)
         cfg["plugins"][slug] = good.m["plugins"][slug]
-    for rel, v in [
-        ("plugins/woocommerce", cfg["plugins"].get("woocommerce") == "11.4.1"),
-        ("themes/twentytwentyfive", cfg["theme"] == {"twentytwentyfive": "1.5"}),
-    ]:
-        if not v:
-            continue
-        path = "wp-content/" + rel
-        h = hashlib.sha256()
-        for k in sorted(key for key in members if key.startswith(path + "/")):
-            h.update(k.encode() + b"\0" + hashlib.sha256(members.pop(k)).digest())
-        cfg["reuse"][path] = h.hexdigest()
+    # The golden checkpoint is an optimization only. No identity-based exceptions.
+    for path, digest in (installed or {}).items():
+        names = sorted(key for key in members if key.startswith(path + "/"))
+        if names and tree_digest((key, members[key]) for key in names) == digest:
+            cfg["reuse"][path] = digest
+            for key in names:
+                del members[key]
     data = io.BytesIO()
     with zipfile.ZipFile(data, "w", zipfile.ZIP_DEFLATED) as z:
         for key, b in members.items():
@@ -162,6 +160,6 @@ def bundle(snapshot, good, swap, kind):
         z.writestr("config.json", json.dumps(cfg))
         z.writestr("db.sql", snapshot.db)
         z.writestr("files.zip", data.getvalue())
-        for name in ["load.py", "verify.py"]:
+        for name in ["load.py", "verify.py", "measure.py", "catalog.php"]:
             z.write(ROOT / "lab" / name, name)
     return out.getvalue()

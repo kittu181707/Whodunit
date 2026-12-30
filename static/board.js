@@ -41,8 +41,11 @@ const nameOf = (c) =>
   c.source === "nightly"
     ? "Night patrol"
     : "Case #" + c.id.slice(-4).toUpperCase();
-function portrait(c, i) {
-  const status = c.status === "unproven" ? "No finding" : c.status;
+function portrait(c, i, closed) {
+  const status =
+    c.status === "unproven" || (closed && c.status === "pending")
+      ? "No finding"
+      : c.status;
   return (
     '<article class="card"><i class="pin"></i><div class="photo"><svg aria-hidden="true"><use href="/static/portraits.svg#p' +
     (i % 4) +
@@ -141,6 +144,27 @@ function evidence(c) {
     "</div></aside>"
   );
 }
+function cartSummary(c) {
+  if (!c.baseline) return "";
+  const { selection, totals } = c.baseline;
+  const rows = [
+    ["Product", selection.name],
+    ["Coupon", selection.coupon || "None applicable · checkout only"],
+    [selection.coupon ? "Before coupon" : "Cart total", totals.before],
+    ...(selection.coupon ? [["Receipt discount", totals.discount]] : []),
+    ["Order total", totals.receipt],
+  ];
+  return (
+    '<dl class="cart-summary">' +
+    rows
+      .map(
+        ([label, value]) =>
+          "<div><dt>" + label + "</dt><dd>" + esc(value) + "</dd></div>",
+      )
+      .join("") +
+    "</dl>"
+  );
+}
 function report(c) {
   const closed = Boolean(c.verdict);
   const heading = closed
@@ -174,7 +198,9 @@ function report(c) {
     ' Live store untouched</span><span class="meta">' +
     esc(
       c.stage === "Complete"
-        ? c.kind +
+        ? c.runs.some((r) => r.outcome === "unavailable")
+          ? "No checkout attempted"
+          : c.kind +
             " test · " +
             c.runs.filter((r) => r.outcome === "pass").length +
             " of " +
@@ -187,24 +213,37 @@ function report(c) {
     ? '<div class="section"><h2>Suspect lineup</h2><small>' +
       c.cards.length +
       ' plugin updates</small></div><div class="lineup">' +
-      c.cards.map(portrait).join("") +
+      c.cards.map((card, i) => portrait(card, i, closed)).join("") +
       "</div>"
     : "";
   const notes =
     '<div class="notes"><div class="row"><h2>Case notes</h2><small>' +
     esc(c.model || "Checking…") +
-    "</small></div><p>" +
+    "</small></div>" +
+    cartSummary(c) +
+    "<p>" +
     esc(
       (c.events || []).filter((s) => !s.includes("drafted")).join(" ") ||
-        "Scheduled check on the latest store backup.",
+        (c.source === "nightly"
+          ? "Scheduled check on the latest store backup."
+          : "Owner requested a checkout check."),
     ) +
     "</p>" +
     '<div class="links">' +
-    box(snapshot[0], "Control backup") +
+    box(
+      snapshot[0],
+      c.baseline ? "Earlier plugin versions" : "Control backup",
+    ) +
     box(snapshot[1], "Latest backup") +
     "</div>" +
-    "<details><summary>How the test works</summary><p>Each attempt starts with a fresh lab restore. The browser adds a $12 notebook, applies SAVE10, checks for $10.80 and submits a cash-on-delivery order. Coupon cases also check the receipt for a $1.20 discount.</p><p>If the control passes and the latest checkout fails twice, each update is reversed separately on the latest database. A pair is implicated only when either single reversal restores checkout.</p>" +
-    (c.note ? "<p><b>Model draft</b> · " + esc(c.note) + "</p>" : "") +
+    "<details><summary>How the test works</summary>" +
+    (c.baseline
+      ? "<p>The lab uses the latest database for every attempt. It first undoes all updates, checks out twice and records the amounts. Then it tests the same cart on the latest plugins and compares each total with the control.</p>"
+      : "<p>Each attempt runs on an isolated store copy with a fictional guest and cash on delivery.</p>") +
+    "<p>If the latest checkout fails twice, the lab tests individual reversions while keeping the latest orders.</p>" +
+    (c.note && c.verdict !== "could not reproduce"
+      ? "<p><b>Model draft</b> · " + esc(c.note) + "</p>"
+      : "") +
     "</details></div>";
   return (
     '<div class="grid"><section>' +
@@ -219,6 +258,8 @@ function report(c) {
 function render() {
   const list = [...state.cases, state.patrol].filter(Boolean);
   current = list.find((c) => c.id === selected) || list[0];
+  $("store").textContent =
+    current?.baseline?.selection.store || "WooCommerce store";
   $("open").disabled = state.busy || state.readonly;
   $("open").title = state.readonly
     ? "Read-only evidence copy"
@@ -327,8 +368,25 @@ $("board").onclick = (e) => {
     "s · " +
     r.seconds +
     "s total · " +
-    esc(r.total || "Total unavailable") +
+    esc(
+      r.totals?.receipt || r.totals?.total || r.total || "Total unavailable",
+    ) +
     "</p>" +
+    (current.baseline && r.totals
+      ? Object.entries(r.totals)
+          .map(([key, value]) =>
+            current.baseline.totals[key] !== value
+              ? '<p class="fail">' +
+                esc(title(key)) +
+                " expected " +
+                esc(current.baseline.totals[key]) +
+                " · observed " +
+                esc(value) +
+                "</p>"
+              : "",
+          )
+          .join("")
+      : "") +
     '<div class="tags">' +
     r.steps.map((s) => '<span class="tag">✓ ' + esc(s) + "</span>").join("") +
     (r.outcome === "fail"

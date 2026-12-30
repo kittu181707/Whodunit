@@ -29,6 +29,7 @@ def main():
             files.extend(ROOT.glob("*.py"))
             files.extend((ROOT / "static").glob("*"))
             files.extend((ROOT / "lab").glob("*.py"))
+            files.append(ROOT / "lab/catalog.php")
             files.append(ROOT / "requirements.txt")
         else:
             files.extend((ROOT / "store").glob("*.py"))

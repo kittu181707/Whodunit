@@ -99,7 +99,7 @@ class Planner:
             ["coupon", "checkout"],
         )
         discount = re.search(
-            r"discount|coupon|voucher|promo|code|price|total|save\d+",
+            r"discount|coupon|voucher|promo|code|price|total|\b(?=[a-z0-9]*\d)[a-z][a-z0-9]{3,}\b",
             text,
             re.IGNORECASE,
         )
@@ -112,9 +112,7 @@ class Planner:
             )
             return "checkout"
         if answer == "checkout" and discount:
-            self.events.append(
-                "Discount wording triggered the additional receipt check."
-            )
+            self.events.append("Discount wording identified a coupon complaint.")
             return "coupon"
         if answer:
             self.events.append("Model selected the " + answer + " test.")

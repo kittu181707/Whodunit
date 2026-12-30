@@ -7,7 +7,8 @@ import time
 from pathlib import Path
 
 from gateway import Box, sha
-from snapshots import bundle, read_pair
+from lab.measure import NO_PRODUCT, checked_choice, checked_totals, stages
+from snapshots import bundle, diff, read_pair
 
 LAB = "whodunit-lab"
 ROOT = "/home/sprite/whodunit"
@@ -52,9 +53,7 @@ def remote(*args):
     return r["stdout"]
 
 
-def load(data):
-    if len(data) > 36_000_000:
-        raise ValueError("Bundle too large for the time budget")
+def load(snapshot, good, swap, kind, baseline):
     start = time.monotonic()
     # Wake a suspended lab before requesting a destructive checkpoint restore.
     remote("/bin/true")
@@ -71,6 +70,12 @@ def load(data):
             raise RuntimeError("Checkpoint restore unavailable")
         time.sleep(5 * (attempt + 1))
     restored = round(time.monotonic() - start, 2)
+    inventory = json.loads(
+        remote(PY, "-c", (Path(__file__).parent / "lab/trees.py").read_text())
+    )
+    data = bundle(snapshot, good, swap, kind, baseline, inventory)
+    if len(data) > 36_000_000:
+        raise ValueError("Bundle too large for the time budget")
     print("v1 restored", restored, "seconds, sending", len(data), "bytes", flush=True)
     for n in range(0, len(data), 57000):
         b = base64.b64encode(data[n : n + 57000]).decode()
@@ -87,25 +92,50 @@ def load(data):
     return restored
 
 
-def verify(output):
-    r = json.loads(remote(PY, RUN + "/verify.py"))
-    allowed = {
-        "Add to cart",
-        "Apply SAVE10",
-        "Check total",
-        "Guest details",
-        "Place order",
-    }
+def validate_result(r, baseline):
+    """Reject malformed or inconsistent replies without turning errors into plugin failures."""
+    if (
+        r.get("outcome") == "unavailable"
+        and baseline is None
+        and r.get("step") == "Select product"
+        and r.get("steps") == []
+    ):
+        return {"outcome": "unavailable", "step": "Select product", "steps": []}
+    selection = checked_choice(r.get("selection"))
+    if baseline and selection != baseline["selection"]:
+        raise ValueError("The lab changed the selected cart")
+    allowed = stages(selection)
+    steps = r.get("steps")
     if (
         r.get("outcome") not in ("pass", "fail", "error")
+        or not isinstance(steps, list)
+        or steps != allowed[: len(steps)]
         or r.get("step") not in allowed
-        or not set(r["steps"]) <= allowed
     ):
         raise ValueError("Unknown checkout response")
-    if r["outcome"] == "pass" and (
-        set(r["steps"]) != allowed or r.get("total") != "$10.80"
-    ):
-        raise ValueError("Incomplete checkout response")
+    if r["outcome"] == "pass":
+        values = checked_totals(selection, r.get("totals"))
+        if (
+            steps != allowed
+            or r["step"] != allowed[-1]
+            or r.get("total") != values["total"]
+        ):
+            raise ValueError("Incomplete checkout response")
+        if baseline and values != baseline["totals"]:
+            raise ValueError("Inconsistent verifier response")
+    elif len(steps) >= len(allowed) or r["step"] != allowed[len(steps)]:
+        raise ValueError("Unexpected failure step")
+    return {
+        k: r[k]
+        for k in ("steps", "outcome", "step", "total", "totals", "selection")
+        if k in r
+    }
+
+
+def verify(output, baseline):
+    r = validate_result(json.loads(remote(PY, RUN + "/verify.py")), baseline)
+    if r["outcome"] == "unavailable":
+        return r
     output.mkdir(parents=True, exist_ok=True)
     for name in ("checkout.png", "checkout.webm", "php.log"):
         path = RUN + "/" + name
@@ -124,22 +154,48 @@ def verify(output):
                 f.write(base64.b64decode(chunk.strip(), validate=True))
         if (output / name).stat().st_size != size:
             raise ValueError("Incomplete evidence")
-    return {k: r[k] for k in ("steps", "outcome", "step", "total") if k in r}
+    return r
 
 
-def trial(snapshot, good, swap, kind, output):
+def trial(snapshot, good, swap, kind, output, baseline=None):
     start = time.monotonic()
-    restored = load(bundle(snapshot, good, swap, kind))
-    result = verify(output)
+    restored = load(snapshot, good, swap, kind, baseline)
+    result = verify(output, baseline)
     result.update(restore_s=restored, seconds=round(time.monotonic() - start, 2))
-    print(snapshot.name, swap, result, flush=True)
+    print(
+        snapshot.name,
+        swap,
+        result["outcome"],
+        result.get("totals"),
+        "restore",
+        restored,
+        flush=True,
+    )
     return result
 
 
 if __name__ == "__main__":
     good, current = read_pair(Box())
-    for s in (good, current):
+    expected = None
+    for label, swap in (
+        ("control", [c["slug"] for c in diff(good, current)]),
+        ("latest", []),
+    ):
         for i in range(2):
-            r = trial(s, good, [], "checkout", HOME / "preflight" / s.name / str(i + 1))
-            if s is good and r["outcome"] != "pass":
-                raise SystemExit("Could not reproduce. Check the control.")
+            result = trial(
+                current,
+                good,
+                swap,
+                "checkout",
+                HOME / "preflight" / current.name / label / str(i + 1),
+                expected,
+            )
+            if result["outcome"] == "unavailable":
+                raise SystemExit(NO_PRODUCT)
+            if label == "control":
+                if result["outcome"] != "pass":
+                    raise SystemExit("Could not reproduce. Check the control.")
+                expected = {
+                    "selection": result["selection"],
+                    "totals": result["totals"],
+                }

@@ -30,6 +30,10 @@ class PlannerTest(unittest.TestCase):
         self.assertEqual(self.planner.choose(["P1", "P2", "P3"], {}, ["P2"]), "P2")
         self.assertIn("past conviction", self.planner.events[0])
 
+    def test_unfamiliar_discount_code(self):
+        self.planner.ask.return_value = "checkout"
+        self.assertEqual(self.planner.classify("Orders fail with SPRING26"), "coupon")
+
     def test_no_model(self):
         self.planner.ask.return_value = None
         self.assertEqual(self.planner.classify("Voucher rejected"), "coupon")

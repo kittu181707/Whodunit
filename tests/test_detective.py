@@ -37,10 +37,15 @@ def evaluate(outcome, n=4, patrol=False, history=None):
     good = snap("1", n)
     latest = snap("2", n)
 
-    def run(s, g, swap, kind, num):
-        result = outcome(s is latest, swap, num)
+    def run(s, g, swap, kind, num, baseline):
+        # All configurations now use the latest snapshot. Only plugin files change.
+        if s is not latest:
+            raise AssertionError("Old database used")
+        result = outcome(set(swap) != set(s.m["plugins"]), swap, num)
         return {
             "outcome": result,
+            "selection": {"coupon": "winter"},
+            "totals": {"total": "6,55 EUR"},
             "step": "Check total" if result == "fail" else "Place order",
         }
 
@@ -83,7 +88,10 @@ class VerdictTest(unittest.TestCase):
     def test_healthy_patrol(self):
         case = evaluate(lambda *_: "pass", patrol=True)
         self.assertEqual(case["verdict"], "healthy")
-        self.assertEqual(len(case["runs"]), 2)
+        self.assertEqual(
+            [r["config"] for r in case["runs"]],
+            ["Control", "Control", "Latest", "Latest"],
+        )
         self.assertFalse(case["opened"])
 
     def test_past_conviction(self):

@@ -106,8 +106,8 @@ def execute(text, nightly=False, started=None):
         if started:
             started(token)
 
-        def play(s, g, swap, kind, n):
-            return trial(s, g, swap, kind, folder / str(n))
+        def play(s, g, swap, kind, n, baseline):
+            return trial(s, g, swap, kind, folder / str(n), baseline)
 
         try:
             box = Box()

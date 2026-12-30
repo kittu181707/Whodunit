@@ -923,3 +923,32 @@ video {
     gap: 4px;
   }
 }
+
+.cart-summary {
+  border-block: 1px dashed var(--line);
+  padding: 10px 0;
+  margin: 12px 0;
+}
+.cart-summary > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 3px 0;
+  font-size: 14px;
+}
+.cart-summary dt {
+  color: var(--muted);
+}
+.cart-summary dd {
+  margin: 0;
+  text-align: right;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+  max-width: 65%;
+}
+#store {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  max-width: 40vw;
+  overflow: hidden;
+}

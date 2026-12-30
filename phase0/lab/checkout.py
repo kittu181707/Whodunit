@@ -53,7 +53,9 @@ def probe(screenshot=False):
                 "button", name=re.compile("place order", re.IGNORECASE)
             )
             expect(button).to_be_visible(timeout=20000)
-            expect(page.get_by_text("Lab notebook", exact=True).first).to_be_visible()
+            product = page.locator(".wc-block-components-product-name").first
+            expect(product).to_be_visible()
+            expect(product).to_have_text(re.compile(r"\S"))
             expect(
                 page.get_by_text("Cash on delivery", exact=True).first
             ).to_be_visible()
@@ -63,7 +65,7 @@ def probe(screenshot=False):
                         "status": response.status,
                         "title": page.title(),
                         "chromium": browser.version,
-                        "product": "Lab notebook",
+                        "product": product.inner_text(),
                         "payment": "Cash on delivery",
                         "button": button.inner_text(),
                         "elapsed_s": round(time.monotonic() - started, 2),

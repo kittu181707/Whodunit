@@ -1,5 +1,6 @@
 """Bounded, repeatable leave-one-update-out experiments with a single verifier."""
 
+from lab.measure import NO_PRODUCT
 from snapshots import compatible, diff
 
 
@@ -20,7 +21,7 @@ def investigate(case, good, current, planner, history, play, save):
     )
     save()
 
-    def repeat(snap, label, card=None):
+    def repeat(label, swap):
         results = []
         for attempt in [1, 2]:
             if len(case["runs"]) >= 12:
@@ -31,13 +32,26 @@ def investigate(case, good, current, planner, history, play, save):
                 "config": label,
                 "attempt": attempt,
                 "outcome": "running",
-                "backup": snap.name,
+                "backup": current.name,
+                "reverted": list(swap),
             }
             case["runs"].append(row)
             case["stage"] = f"Testing {label} · {attempt} of 2"
             save()
-            r = play(snap, good, [card["slug"]] if card else [], case["kind"], number)
+            r = play(
+                current, good, list(swap), case["kind"], number, case.get("baseline")
+            )
             row.update(r)
+            if r["outcome"] == "unavailable":
+                save()
+                return "unavailable", None
+            if label == "Control" and attempt == 1 and r["outcome"] == "pass":
+                case["baseline"] = {"selection": r["selection"], "totals": r["totals"]}
+                if not r["selection"]["coupon"]:
+                    case["kind"] = "checkout"
+                    case["events"].append(
+                        "No applicable coupon was found. Only checkout was tested."
+                    )
             results.append((r["outcome"], r["step"]))
             save()
         if results[0] != results[1] or results[0][0] not in ("pass", "fail"):
@@ -47,13 +61,16 @@ def investigate(case, good, current, planner, history, play, save):
     facts = {}
 
     def finish(verdict, detail):
+        for card in cards:
+            if card["status"] in ("pending", "testing"):
+                card["status"] = "unproven"
         case.update(verdict=verdict, detail=detail, stage="Writing report")
         facts.update(verdict=verdict, checkouts=len(case["runs"]))
         if verdict == "solved":
             facts["implicated_ids"] = [
                 c["id"] for c in cards if c["status"] == "guilty"
             ]
-        if verdict != "healthy":
+        if facts.get("latest") == "fail":
             case["note"] = planner.report(facts)
         case["model"] = (
             planner.name
@@ -62,37 +79,43 @@ def investigate(case, good, current, planner, history, play, save):
         )
         save()
 
-    if patrol:
-        latest, at = repeat(current, "Latest")
-        facts["latest"] = latest
-        if latest == "pass":
-            return finish(
-                "healthy", "Both scheduled orders passed. No case was opened."
-            )
-        if latest != "fail":
-            return finish(
-                "inconclusive", "Patrol results disagreed. No case was opened."
-            )
-        case["opened"] = True
-    baseline, _ = repeat(good, "Control")
+    # Both plugin sets must see the latest orders, products and coupon rules.
+    baseline, _ = repeat("Control", [card["slug"] for card in cards])
     facts["control"] = baseline
-    if not patrol:
-        latest, at = repeat(current, "Latest")
-        facts["latest"] = latest
-    if "unstable" in (baseline, latest):
+    if baseline == "unavailable":
+        return finish("inconclusive", NO_PRODUCT + " No checkout was attempted.")
+    if baseline == "unstable":
+        return finish(
+            "inconclusive",
+            "The control did not repeat reliably. No update can be named.",
+        )
+    if baseline != "pass":
+        return finish(
+            "could not reproduce",
+            "The control checkout failed. There is no reliable comparison for the updates.",
+        )
+    latest, at = repeat("Latest", [])
+    facts["latest"] = latest
+    if latest == "unstable":
         return finish(
             "inconclusive",
             "Repeated results disagreed or the browser was unavailable. No update can be named.",
         )
-    if baseline != "pass" or latest != "fail":
-        for c in cards:
-            c["status"] = "unproven"
+    if latest == "pass":
+        choice = case["baseline"]["selection"]
+        total = case["baseline"]["totals"]["total"]
+        detail = f"Both latest orders matched the control at {total}."
+        if not choice["coupon"]:
+            detail += " No applicable coupon was available. Only checkout was tested."
         return finish(
-            "could not reproduce",
-            "All four lab orders went through with SAVE10 at $10.80. No update was implicated."
-            if baseline == latest == "pass"
-            else "Checkout failed on the control too. The updated plugins have no isolated effect yet.",
+            "healthy" if patrol else "could not reproduce",
+            detail
+            + (" No case was opened." if patrol else " No update was implicated."),
         )
+    if latest != "fail":
+        return finish("inconclusive", "The latest checkout could not be verified.")
+    if patrol:
+        case["opened"] = True
     if not compatible(good, current) or not 1 <= len(cards) <= 4:
         return finish(
             "inconclusive",
@@ -108,7 +131,7 @@ def investigate(case, good, current, planner, history, play, save):
         card = remaining.pop(key)
         card["status"] = "testing"
         case["model"] = planner.name
-        outcome, stage = repeat(current, "Revert " + key, card)
+        outcome, stage = repeat("Revert " + key, [card["slug"]])
         if outcome == "unstable" or (outcome == "fail" and stage != at):
             card["status"] = "unproven"
             return finish(
