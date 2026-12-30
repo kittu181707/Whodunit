@@ -5,13 +5,36 @@ import http.client
 import json
 import re
 import secrets
+import time
 from urllib.parse import urlsplit
 
 GATEWAY = "http://sprite.internal/v1/gateway"
 LIMIT = 49_000_000
 
 
-def call(url, body=None, kind="application/json", limit=2_000_000, redirects=0):
+class GatewayError(RuntimeError):
+    def __init__(self, status):
+        self.status = status
+        super().__init__(f"Gateway HTTP {status}")
+
+
+def call(url, body=None, kind="application/json", limit=2_000_000):
+    # The connector can return a transient 500 when a Sprite wakes up.
+    # A POST may have committed even if the response failed. Never repeat it.
+    for attempt in range(3):
+        try:
+            return request(url, body, kind, limit, 0)
+        except GatewayError as error:
+            if (
+                body is not None
+                or error.status not in {500, 502, 503, 504}
+                or attempt == 2
+            ):
+                raise
+            time.sleep(2**attempt)
+
+
+def request(url, body, kind, limit, redirects):
     u = urlsplit(url)
     if not redirects and u.netloc == "sprite.internal" and u.scheme == "http":
         c = http.client.HTTPConnection(u.hostname, timeout=90)
@@ -33,11 +56,11 @@ def call(url, body=None, kind="application/json", limit=2_000_000, redirects=0):
         )
         r = c.getresponse()
         if r.status in (301, 302, 303, 307, 308) and body is None:
-            return call(
-                r.getheader("Location", ""), limit=limit, redirects=redirects + 1
+            return request(
+                r.getheader("Location", ""), None, kind, limit, redirects + 1
             )
         if r.status not in (200, 201):
-            raise RuntimeError(f"Gateway HTTP {r.status}")
+            raise GatewayError(r.status)
         data = r.read(limit + 1)
         if len(data) > limit:
             raise ValueError("Response exceeds limit")

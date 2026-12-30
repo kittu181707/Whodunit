@@ -8,57 +8,150 @@ import zipfile
 from pathlib import Path
 
 from gateway import LIMIT, sha
+from lab.measure import checked_choice, checked_totals, stages
 from lab.trees import tree_digest
 
-STAMP = re.compile(r"\d{8}T\d{6}Z-(good|current|broken)")
+STAMP = re.compile(r"\d{8}T\d{6}Z(?:-[a-zA-Z0-9._-]+)?")
 ROOT = Path(__file__).parent
 
 
-def read_pair(box):
+def checkout_record(case):
+    """Keep the two unmodified trials separate from controls and reversions."""
+    rows = [r for r in case["runs"] if r["config"] == "Latest"]
+    if not rows or not case.get("manifest_sha256"):
+        return None
+    return {
+        "case": case["id"],
+        "folder": case["backups"][1],
+        "manifest_sha256": case["manifest_sha256"],
+        "name": case["current"],
+        "baseline": case.get("baseline"),
+        "runs": rows,
+    }
+
+
+def passed(record):
+    """Only repeated, matching verifier observations can qualify a backup."""
+    try:
+        control = record["baseline"]
+        choice = checked_choice(control["selection"])
+        totals = checked_totals(choice, control["totals"])
+        rows = record["runs"]
+        return len(rows) == 2 and all(
+            r["config"] == "Latest"
+            and r["backup"] == record["name"]
+            and r["reverted"] == []
+            and r["attempt"] == number
+            and r["outcome"] == "pass"
+            and r["step"] == "Place order"
+            and r["steps"] == stages(choice)
+            and r["selection"] == choice
+            and r["total"] == totals["receipt"]
+            and r["totals"] == totals
+            for number, r in enumerate(rows, 1)
+        )
+    except (TypeError, KeyError, ValueError):
+        return False
+
+
+def checks(box):
+    # A failed recheck supersedes an earlier result for that same snapshot.
+    latest = {}
+    for item in box.items(box.folder("Checks")):
+        match = re.fullmatch(r"(\d+)-(\d{8}T\d{6}Z-[0-9a-f]{4})\.json", item["name"])
+        if item["type"] == "file" and match:
+            folder, case_id = match.groups()
+            if folder not in latest or case_id > latest[folder][0]:
+                latest[folder] = (case_id, item["id"])
+    return latest
+
+
+def proof(box, check, row, digest):
+    case_id, file_id = check
+    try:
+        record = json.loads(box.get(file_id, 128_000))
+    except ValueError:
+        return None
+    if (
+        isinstance(record, dict)
+        and record.get("case") == case_id
+        and record.get("folder") == row["id"]
+        and record.get("name") == row["name"]
+        and record.get("manifest_sha256") == digest
+        and passed(record)
+    ):
+        return case_id
+    return None
+
+
+def download(box, row, items, raw):
+    m = json.loads(raw)
+    for group in (m["plugins"], m["theme"]):
+        if not isinstance(group, dict) or not all(
+            re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,95}", s)
+            for pair in group.items()
+            for s in pair
+        ):
+            raise ValueError("Invalid manifest")
+    if len(m["theme"]) != 1 or len(m["plugins"]) > 64:
+        raise ValueError("Unsupported manifest")
+    files = {}
+    for key in ("db.sql", "content.zip"):
+        meta = m["files"][key]
+        size = int(meta["bytes"])
+        if not 0 < size <= LIMIT or size != items[key]["size"]:
+            raise ValueError("Wrong size")
+        b = box.get(items[key]["id"], size)
+        if len(b) != size or sha(b) != meta["sha256"]:
+            raise ValueError("Backup checksum mismatch")
+        files[key] = b
+    snapshot = Snapshot(row["name"], row["id"], m, files)
+    snapshot.digest = sha(raw)
+    return snapshot
+
+
+def read_pair(box, requested=None):
+    """Choose by backup time, never by a label or by the time a check ran."""
     entries = sorted(
-        [
+        (
             r
             for r in box.items(box.folder("Backups"))
             if r["type"] == "folder" and STAMP.fullmatch(r["name"])
-        ],
-        key=lambda i: i["name"],
+        ),
+        key=lambda r: (r["name"][:16], int(r["id"])),
         reverse=True,
     )
-    result = []
+    checked = checks(box)
+    current = None
     for row in entries:
-        if result and not row["name"].endswith("-good"):
+        folder = row["id"]
+        if current is None and requested and folder != requested["folder"]:
             continue
-        items = {i["name"]: i for i in box.items(row["id"]) if i["type"] == "file"}
-        if "manifest.json" not in items:
+        if current is not None and folder not in checked:
             continue
-        m = json.loads(box.get(items["manifest.json"]["id"], 128_000))
-        if not row["name"].endswith("-" + m["label"]):
-            raise ValueError("Incorrect label")
-        for group in (m["plugins"], m["theme"]):
-            if not isinstance(group, dict) or not all(
-                re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,95}", s)
-                for pair in group.items()
-                for s in pair
-            ):
-                raise ValueError("Invalid manifest")
-        if len(m["theme"]) != 1 or len(m["plugins"]) > 64:
-            raise ValueError("Unsupported manifest")
-        files = {}
-        for key in ("db.sql", "content.zip"):
-            meta = m["files"][key]
-            size = int(meta["bytes"])
-            if not 0 < size <= LIMIT or size != items[key]["size"]:
-                raise ValueError("Wrong size")
-            b = box.get(items[key]["id"], size)
-            if len(b) != size or sha(b) != meta["sha256"]:
-                raise ValueError("Backup checksum mismatch")
-            files[key] = b
-        result.append(Snapshot(row["name"], row["id"], m, files))
-        if len(result) == 2:
-            return result[1], result[0]
-        if m["label"] == "good":
-            return result[0], result[0]
-    raise ValueError("No completed backup pair")
+        items = {i["name"]: i for i in box.items(folder) if i["type"] == "file"}
+        if not {"manifest.json", "db.sql", "content.zip"} <= items.keys():
+            if current is None and requested:
+                raise ValueError("Requested backup is incomplete")
+            continue
+        raw = box.get(items["manifest.json"]["id"], 128_000)
+        digest = sha(raw)
+        if current is None:
+            if requested and digest != requested["manifest_sha256"]:
+                raise ValueError("Requested backup changed")
+            current = download(box, row, items, raw)
+        if folder not in checked:
+            continue
+        verified = proof(box, checked[folder], row, digest)
+        if verified:
+            reference = (
+                current if folder == current.folder else download(box, row, items, raw)
+            )
+            reference.verified_by = verified
+            return reference, current
+    if current is None:
+        raise ValueError("No completed backup found")
+    return None, current
 
 
 def unpack(raw):

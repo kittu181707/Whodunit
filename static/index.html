@@ -35,7 +35,16 @@
           <span id="store">WooCommerce store</span>
         </div>
         <button id="patrol" class="plain" disabled>Checking patrol…</button>
+        <button class="dark" id="backup" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              d="M6 18a5 5 0 0 1 0-10 7 7 0 0 1 13 1 4.5 4.5 0 0 1 0 9M12 21V9m-4 4 4-4 4 4"
+            />
+          </svg>
+          <span id="backup-label">Back up and check now</span>
+        </button>
       </div>
+      <p role="alert" id="backup-error" hidden></p>
       <div id="board" aria-live="polite">
         <p class="loading">Opening the latest case file…</p>
       </div>

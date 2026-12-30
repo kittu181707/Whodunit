@@ -90,6 +90,7 @@ if __name__ == "__main__":
         raise SystemExit("Requires the disposable lab and enabled assertions.")
     with exclusive():
         good, current = read_pair(Box())
+        good = good or current
         try:
             load(
                 current,

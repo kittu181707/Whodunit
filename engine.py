@@ -176,6 +176,8 @@ def trial(snapshot, good, swap, kind, output, baseline=None):
 
 if __name__ == "__main__":
     good, current = read_pair(Box())
+    if good is None:
+        raise SystemExit("Run casebook.py --nightly to check the first backup.")
     expected = None
     for label, swap in (
         ("control", [c["slug"] for c in diff(good, current)]),

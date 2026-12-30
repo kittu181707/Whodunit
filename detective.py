@@ -6,19 +6,34 @@ from snapshots import compatible, diff
 
 def investigate(case, good, current, planner, history, play, save):
     patrol = case["source"] == "nightly"
-    cards = diff(good, current)
+    first_check = good is None
+    recheck = good is current
+    direct = first_check or recheck
+    manual = case["source"] == "backup"
+    cards = [] if first_check else diff(good, current)
     for i, c in enumerate(cards, 1):
         c["id"] = f"P{i}"
         c["prior"] = c["slug"] in history
     case.update(
         cards=cards,
-        good=good.name,
+        direct=direct,
+        good=None if first_check else good.name,
+        verified_by=getattr(good, "verified_by", None),
+        manifest_sha256=getattr(current, "digest", None),
         current=current.name,
-        backups=[good.folder, current.folder],
-        kind="checkout" if patrol else planner.classify(case["complaint"]),
+        backups=[None if first_check else good.folder, current.folder],
+        kind="checkout" if patrol or manual else planner.classify(case["complaint"]),
         events=planner.events,
         model=planner.name,
     )
+    if first_check:
+        case["events"].append(
+            "No verified backup yet. Checking the latest backup twice before using it as a reference."
+        )
+    elif case["verified_by"]:
+        case["events"].append(
+            f"Selected {good.name} because it passed checkout twice in check {good.verified_by}."
+        )
     save()
 
     def repeat(label, swap):
@@ -39,13 +54,22 @@ def investigate(case, good, current, planner, history, play, save):
             case["stage"] = f"Testing {label} · {attempt} of 2"
             save()
             r = play(
-                current, good, list(swap), case["kind"], number, case.get("baseline")
+                current,
+                good or current,
+                list(swap),
+                case["kind"],
+                number,
+                case.get("baseline"),
             )
             row.update(r)
             if r["outcome"] == "unavailable":
                 save()
                 return "unavailable", None
-            if label == "Control" and attempt == 1 and r["outcome"] == "pass":
+            if (
+                (label == "Control" or direct)
+                and attempt == 1
+                and r["outcome"] == "pass"
+            ):
                 case["baseline"] = {"selection": r["selection"], "totals": r["totals"]}
                 if not r["selection"]["coupon"]:
                     case["kind"] = "checkout"
@@ -70,15 +94,36 @@ def investigate(case, good, current, planner, history, play, save):
             facts["implicated_ids"] = [
                 c["id"] for c in cards if c["status"] == "guilty"
             ]
-        if facts.get("latest") == "fail":
+        if not first_check and facts.get("latest") == "fail":
             case["note"] = planner.report(facts)
         case["model"] = (
-            planner.name
-            if planner.name != "Scripted verifier" or not patrol
-            else "Scheduled verifier"
+            "Browser verifier"
+            if (manual or patrol) and planner.name == "Scripted verifier"
+            else planner.name
         )
         save()
 
+    if direct:
+        result, _ = repeat("Latest", [])
+        if result == "unavailable":
+            return finish("inconclusive", NO_PRODUCT + " No checkout was attempted.")
+        if result != "pass":
+            if patrol and result == "fail":
+                case["opened"] = True
+            return finish(
+                "inconclusive",
+                "Checkout did not pass twice. There is no independent comparison. No plugin was implicated.",
+            )
+        total = case["baseline"]["totals"]["total"]
+        return finish(
+            "healthy" if patrol or manual else "could not reproduce",
+            f"The latest backup passed checkout twice at {total}."
+            + (
+                " It can serve as the first verified reference."
+                if first_check
+                else " This verifies the previous result."
+            ),
+        )
     # Both plugin sets must see the latest orders, products and coupon rules.
     baseline, _ = repeat("Control", [card["slug"] for card in cards])
     facts["control"] = baseline
@@ -108,7 +153,7 @@ def investigate(case, good, current, planner, history, play, save):
         if not choice["coupon"]:
             detail += " No applicable coupon was available. Only checkout was tested."
         return finish(
-            "healthy" if patrol else "could not reproduce",
+            "healthy" if patrol or manual else "could not reproduce",
             detail
             + (" No case was opened." if patrol else " No update was implicated."),
         )

@@ -73,7 +73,12 @@ def cases():
             patrol = case
         if case["opened"] and len(reports) < 50:
             reports.append(case)
-    return {"cases": reports, "patrol": patrol, "busy": running, "readonly": READONLY}
+    return {
+        "cases": reports,
+        "patrol": patrol,
+        "busy": running or active_writer,
+        "readonly": READONLY,
+    }
 
 
 class Complaint(BaseModel):
@@ -82,20 +87,28 @@ class Complaint(BaseModel):
 
 @app.post("/api/cases", status_code=202)
 def start(request: Request, body: Complaint):
+    return launch(request, body.complaint.strip())
+
+
+@app.post("/api/backup-and-check", status_code=202)
+def backup_and_check(request: Request):
+    return launch(request, "Back up and check now", fresh=True)
+
+
+def launch(request: Request, complaint: str, fresh=False):
     if READONLY:
         raise HTTPException(403, "Read-only evidence copy")
     if request.headers.get("x-whodunit") != "board" or urlsplit(
         request.headers.get("origin", "")
     ).netloc != request.headers.get("host"):
         raise HTTPException(403, "Use the case board")
-    complaint = body.complaint.strip()
     if len(complaint) < 3:
         raise HTTPException(422, "Enter a checkout complaint.")
     result = queue.Queue()
 
     def worker():
         try:
-            execute(complaint, started=result.put)
+            execute(complaint, started=result.put, fresh=fresh)
         except BlockingIOError:
             result.put(None)
         except Exception:  # noqa: BLE001 - casebook retains the failure without exposing internals

@@ -7,11 +7,12 @@ import os
 import secrets
 from contextlib import contextmanager
 
+from capture import capture
 from detective import investigate
 from engine import HOME, trial
 from gateway import Box
 from planner import Planner
-from snapshots import read_pair
+from snapshots import checkout_record, read_pair
 
 
 def stamp():
@@ -63,6 +64,12 @@ def archive(box, case, folder, save):
                     [c["slug"] for c in case["cards"] if c["status"] == "guilty"]
                 ).encode(),
             )
+    record = checkout_record(case)
+    if record:
+        checks = box.folder("Checks")
+        key = f"{record['folder']}-{case['id']}.json"
+        if key not in {i["name"] for i in box.items(checks)}:
+            box.put(checks, key, json.dumps(record).encode())
     case.update(stage="Complete", archived=True)
     if "report.json" not in known:
         box.put(parent, "report.json", json.dumps(case, indent=2).encode())
@@ -79,7 +86,7 @@ def exclusive():
         yield
 
 
-def execute(text, nightly=False, started=None):
+def execute(text, nightly=False, started=None, *, fresh=False):
     with exclusive():
         t = stamp()
         token = t.strftime("%Y%m%dT%H%M%SZ-") + secrets.token_hex(2)
@@ -87,11 +94,13 @@ def execute(text, nightly=False, started=None):
         folder.mkdir(mode=0o700)
         case = {
             "id": token,
-            "source": "nightly" if nightly else "owner",
+            "source": "backup" if fresh else "nightly" if nightly else "owner",
             "opened": not nightly,
             "complaint": text,
             "started": t.isoformat(),
-            "stage": "Checking Box backups",
+            "stage": "Creating a store backup in Box"
+            if fresh
+            else "Checking Box backups",
             "runs": [],
             "cards": [],
             "archived": False,
@@ -110,8 +119,14 @@ def execute(text, nightly=False, started=None):
             return trial(s, g, swap, kind, folder / str(n), baseline)
 
         try:
+            receipt = capture() if fresh else None
+            if receipt:
+                case.update(
+                    stage="Verifying the new Box backup", requested=receipt["folder"]
+                )
+                save()
             box = Box()
-            good, current = read_pair(box)
+            good, current = read_pair(box, requested=receipt)
             planner = Planner()
             investigate(case, good, current, planner, past(box), play, save)
         except Exception as exc:
@@ -121,9 +136,13 @@ def execute(text, nightly=False, started=None):
             case.update(
                 verdict="inconclusive",
                 stage="Interrupted",
-                detail="Infrastructure error during "
-                + case["stage"]
-                + ". No plugin verdict.",
+                detail=(
+                    "Could not create or verify a fresh backup. No older backup was tested."
+                    if fresh and not case["runs"]
+                    else "Infrastructure error during "
+                    + case["stage"]
+                    + ". No plugin verdict."
+                ),
                 error=type(exc).__name__,
             )
             save()
@@ -149,6 +168,7 @@ if __name__ == "__main__":
     a = p.add_mutually_exclusive_group(required=True)
     a.add_argument("--nightly", action="store_true")
     a.add_argument("--complaint")
+    a.add_argument("--backup", action="store_true")
     a.add_argument("--refile")
     args = p.parse_args()
     if args.refile:
@@ -162,5 +182,7 @@ if __name__ == "__main__":
             if report["stage"] != "Archive pending":
                 p.error("Only pending reports can be retried")
             archive(Box(), report, path.parent, lambda: write(path, report))
+    elif args.backup:
+        execute("Back up and check now", fresh=True)
     else:
         execute(args.complaint or "Nightly checkout patrol", args.nightly)

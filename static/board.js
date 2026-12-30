@@ -165,6 +165,12 @@ function cartSummary(c) {
     "</dl>"
   );
 }
+function backupTime(name) {
+  const stamp = /^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z/.exec(name);
+  if (!stamp) return "";
+  const [, y, m, d, hh, mm, ss] = stamp;
+  return fmt(y + "-" + m + "-" + d + "T" + hh + ":" + mm + ":" + ss + "Z");
+}
 function report(c) {
   const closed = Boolean(c.verdict);
   const heading = closed
@@ -177,9 +183,11 @@ function report(c) {
     : "Investigating…";
   const snapshot = c.backups || [];
   const caption =
-    c.source === "nightly"
-      ? "Scheduled checkout test"
-      : "“" + esc(c.complaint) + "”";
+    c.source === "backup"
+      ? "On-demand backup and checkout"
+      : c.source === "nightly"
+        ? "Scheduled checkout test"
+        : "“" + esc(c.complaint) + "”";
   const intro =
     '<article class="sheet"><div class="casehead"><span class="num">' +
     nameOf(c) +
@@ -195,7 +203,7 @@ function report(c) {
     "</p></div>" +
     '<div class="footrow"><span class="seal">' +
     shield +
-    ' Live store untouched</span><span class="meta">' +
+    ' Lab-only checkouts</span><span class="meta">' +
     esc(
       c.stage === "Complete"
         ? c.runs.some((r) => r.outcome === "unavailable")
@@ -216,6 +224,22 @@ function report(c) {
       c.cards.map((card, i) => portrait(card, i, closed)).join("") +
       "</div>"
     : "";
+  const snapshotLinks = [
+    c.direct
+      ? ""
+      : box(
+          snapshot[0],
+          c.verified_by
+            ? "Verified backup · " + backupTime(c.good)
+            : c.baseline
+              ? "Earlier plugin versions"
+              : "Control backup",
+        ),
+    box(
+      snapshot[1],
+      c.current ? "Latest backup · " + backupTime(c.current) : "Latest backup",
+    ),
+  ].join("");
   const notes =
     '<div class="notes"><div class="row"><h2>Case notes</h2><small>' +
     esc(c.model || "Checking…") +
@@ -230,17 +254,17 @@ function report(c) {
     ) +
     "</p>" +
     '<div class="links">' +
-    box(
-      snapshot[0],
-      c.baseline ? "Earlier plugin versions" : "Control backup",
-    ) +
-    box(snapshot[1], "Latest backup") +
+    snapshotLinks +
     "</div>" +
     "<details><summary>How the test works</summary>" +
-    (c.baseline
-      ? "<p>The lab uses the latest database for every attempt. It first undoes all updates, checks out twice and records the amounts. Then it tests the same cart on the latest plugins and compares each total with the control.</p>"
-      : "<p>Each attempt runs on an isolated store copy with a fictional guest and cash on delivery.</p>") +
-    "<p>If the latest checkout fails twice, the lab tests individual reversions while keeping the latest orders.</p>" +
+    (c.direct
+      ? "<p>The browser tests this backup twice without changing its plugins. Both orders must pass with the same cart and receipt totals before this backup can be used as a reference.</p>"
+      : c.baseline
+        ? "<p>The lab uses the latest database for every attempt. It first undoes all updates, checks out twice and records the amounts. Then it tests the same cart on the latest plugins and compares each total with the control.</p>"
+        : "<p>Each attempt runs on an isolated store copy with a fictional guest and cash on delivery.</p>") +
+    (c.direct
+      ? ""
+      : "<p>If the latest checkout fails twice, the lab tests individual reversions while keeping the latest orders.</p>") +
     (c.note && c.verdict !== "could not reproduce"
       ? "<p><b>Model draft</b> · " + esc(c.note) + "</p>"
       : "") +
@@ -260,6 +284,14 @@ function render() {
   current = list.find((c) => c.id === selected) || list[0];
   $("store").textContent =
     current?.baseline?.selection.store || "WooCommerce store";
+  $("backup").disabled = state.busy || state.readonly;
+  $("backup").title = state.readonly
+    ? "Read-only evidence copy"
+    : "Save a fresh snapshot in Box and check it in the isolated lab";
+  $("backup-label").textContent =
+    state.busy && state.cases.some((c) => c.source === "backup" && !c.verdict)
+      ? "Checking backup…"
+      : "Back up and check now";
   $("open").disabled = state.busy || state.readonly;
   $("open").title = state.readonly
     ? "Read-only evidence copy"
@@ -294,7 +326,10 @@ async function refresh() {
     if (!current)
       $("board").textContent = "Waiting for a private connection to the agent…";
   }
-  if (!document.hidden && (state.busy || !current))
+  if (
+    !document.hidden &&
+    (state.busy || !current || ($("backup").disabled && !state.readonly))
+  )
     timer = setTimeout(refresh, state.busy ? 3000 : 30000);
 }
 function moveTo(id) {
@@ -329,6 +364,26 @@ $("files").onclick = (e) => {
     $("drawer").close();
     moveTo(b.dataset.id);
   }
+};
+$("backup").onclick = async () => {
+  if ($("backup").disabled || state.readonly || state.busy) return;
+  $("backup").disabled = $("open").disabled = true;
+  $("backup-label").textContent = "Requesting backup…";
+  $("backup-error").hidden = true;
+  try {
+    const response = await fetch("/api/backup-and-check", {
+      method: "POST",
+      headers: { "X-Whodunit": "board" },
+    });
+    const data = await response.json();
+    if (!response.ok || !data.id)
+      throw Error(data.detail || "Could not start the backup.");
+    selected = data.id;
+  } catch (error) {
+    $("backup-error").textContent = error.message;
+    $("backup-error").hidden = false;
+  }
+  await refresh();
 };
 $("open").onclick = () => {
   $("problem").textContent = "";

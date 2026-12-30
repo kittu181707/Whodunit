@@ -5,7 +5,7 @@ const { test } = require("node:test");
 const vm = require("node:vm");
 
 // Render the same board functions as the browser, without fetching a real case.
-function board(report) {
+function board(report, flags = {}, request) {
   const elements = {};
   const document = {
     getElementById(id) {
@@ -19,6 +19,8 @@ function board(report) {
   const ctx = vm.createContext({
     document,
     testCase: report,
+    flags,
+    request,
     clearTimeout,
     fetch: () => new Promise(() => {}),
   });
@@ -26,7 +28,10 @@ function board(report) {
     readFileSync(join(__dirname, "../static/board.js"), "utf8"),
     ctx,
   );
-  vm.runInContext("state = {cases: [testCase]}; render()", ctx);
+  vm.runInContext(
+    "if(request) fetch = request; state = {cases: [testCase], ...flags}; render()",
+    ctx,
+  );
   return elements;
 }
 
@@ -115,4 +120,73 @@ test("completed passing reports show the verifier finding alone", () => {
   const html = board(report).board.innerHTML;
   assert.doesNotMatch(html, /Misleading model draft/);
   assert.match(html, /No finding/);
+});
+
+test("backup action is unavailable for offline reviews and during a case", async () => {
+  for (const flags of [{ readonly: true }, { busy: true }]) {
+    const page = board(sample(), flags, () => assert.fail("duplicate backup"));
+    assert.equal(page.backup.disabled, true);
+    await page.backup.onclick();
+  }
+});
+
+test("a single button click submits only a fixed action and selects its case", async () => {
+  const urls = [];
+  const fresh = {
+    ...sample(),
+    id: "new",
+    source: "backup",
+    verified_by: "case",
+    backups: ["1", "2"],
+  };
+  const page = board(sample(), {}, async (url, options) => {
+    urls.push(url);
+    if (options) {
+      assert.equal(options.method, "POST");
+      assert.equal(options.headers["X-Whodunit"], "board");
+      assert.equal(options.body, undefined);
+    }
+    return {
+      ok: true,
+      json: async () =>
+        options
+          ? { id: fresh.id }
+          : { cases: [sample(), fresh], busy: false, readonly: false },
+    };
+  });
+  await Promise.all([page.backup.onclick(), page.backup.onclick()]);
+  assert.deepEqual(urls, ["/api/backup-and-check", "/api/board"]);
+  assert.match(page.board.innerHTML, /On-demand backup and checkout/);
+  assert.match(page.board.innerHTML, /Verified backup/);
+  assert.equal(page.backup.disabled, false);
+});
+
+test("a rejected backup displays an error without starting an investigation", async () => {
+  const report = sample();
+  const page = board(report, {}, async (url, options) =>
+    options
+      ? { ok: false, json: async () => ({ detail: "Already running" }) }
+      : {
+          ok: true,
+          json: async () => ({ cases: [report], busy: false, readonly: false }),
+        },
+  );
+  await page.backup.onclick();
+  assert.equal(page["backup-error"].textContent, "Already running");
+  assert.equal(page["backup-error"].hidden, false);
+  assert.equal(page.backup.disabled, false);
+});
+
+test("verified and latest backup links identify their snapshot times", () => {
+  const html = board({
+    ...sample(),
+    source: "backup",
+    verified_by: "audit",
+    good: "20261228T090100Z-broken",
+    current: "20261229T092200Z-current",
+    backups: ["555", "777"],
+  }).board.innerHTML;
+  assert.match(html, /folder\/555[^>]+>Verified backup · 28 Dec/);
+  assert.match(html, /folder\/777[^>]+>Latest backup · 29 Dec/);
+  assert.match(html, /Lab-only checkouts/);
 });

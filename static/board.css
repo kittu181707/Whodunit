@@ -952,3 +952,32 @@ video {
   max-width: 40vw;
   overflow: hidden;
 }
+
+#patrol {
+  margin-left: auto;
+}
+#backup {
+  margin-left: 20px;
+  padding: 9px 14px;
+  font-size: 13px;
+}
+#backup-error {
+  color: var(--rust);
+  margin-top: 0;
+}
+.notes p {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 720px) {
+  .toolbar {
+    flex-wrap: wrap;
+    height: auto;
+    padding: 14px 0 22px;
+    gap: 10px;
+  }
+  #backup {
+    width: 100%;
+    margin-left: 0;
+    justify-content: center;
+  }
+}

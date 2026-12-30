@@ -9,16 +9,13 @@ import zipfile
 from pathlib import Path
 
 from gateway import LIMIT, Box, sha
+from store.inventory import plugin_inventory, settings, versions
 
 SITE = Path("/home/sprite/whodunit/site")
 
 
 def run(*args):
     return subprocess.check_output(args, cwd=SITE, timeout=100)
-
-
-def wp(*args):
-    return run("wp", *args).decode().strip()
 
 
 def schema():
@@ -39,19 +36,7 @@ def schema():
 
 
 def plugins():
-    return {
-        p["name"]: p
-        for p in json.loads(
-            wp(
-                "plugin",
-                "list",
-                "--skip-update-check",
-                "--fields=name,status,version",
-                "--format=json",
-            )
-        )
-        if p["status"] in ("active", "inactive")
-    }
+    return plugin_inventory(SITE, settings(run)[1])
 
 
 def upgrade(files):
@@ -59,7 +44,7 @@ def upgrade(files):
     for f in files:
         before = plugins()
         old = schema()
-        wp("plugin", "install", str(f.resolve()), "--force")
+        run("wp", "plugin", "install", str(f.resolve()), "--force")
         after = plugins()
         changed = [
             k
@@ -95,16 +80,17 @@ def archive(theme):
 def backup(label, updates):
     stamp = dt.datetime.now(dt.UTC)
     name = stamp.strftime("%Y%m%dT%H%M%SZ-") + label
-    p = plugins()
-    theme = wp("option", "get", "stylesheet")
+    theme, active = settings(run)
+    p = plugin_inventory(SITE, active)
+    wordpress, theme_version = versions(SITE, theme)
     manifest = {
         "timestamp": stamp.isoformat(),
         "label": label,
-        "wordpress": wp("core", "version"),
+        "wordpress": wordpress,
         "php": run("php", "-r", "echo PHP_VERSION;").decode(),
         "plugins": {k: r["version"] for k, r in p.items()},
         "active": [k for k, r in p.items() if r["status"] == "active"],
-        "theme": {theme: wp("theme", "get", theme, "--field=version")},
+        "theme": {theme: theme_version},
         "updates": updates,
         "schema": schema(),
         "files": {},
@@ -126,6 +112,8 @@ def backup(label, updates):
     box = Box()
     folder = box.folder("Backups", name)
     print(name, folder, manifest["plugins"], flush=True)
+    if any(box.items(folder)):
+        raise RuntimeError("Backup destination is already in use")
     for file, body in data.items():
         manifest["files"][file] = {"bytes": len(body), "sha256": sha(body)}
         print(file, len(body), box.put(folder, file, body), flush=True)
@@ -133,11 +121,14 @@ def backup(label, updates):
     print(
         "manifest.json", len(body), box.put(folder, "manifest.json", body), flush=True
     )
+    return {"folder": folder, "manifest_sha256": sha(body)}
 
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
-    p.add_argument("label", choices=["good", "broken", "current"])
+    p.add_argument(
+        "label", nargs="?", default="current", choices=["good", "broken", "current"]
+    )
     p.add_argument("--upgrade", nargs="+", type=Path)
     a = p.parse_args()
     backup(a.label, upgrade(a.upgrade or []))
