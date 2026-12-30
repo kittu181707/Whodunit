@@ -79,54 +79,60 @@ function row(r) {
 <span class="stamp ${esc(r.outcome)}">${r.outcome === "pass" ? tick + "Passed" : r.outcome === "fail" ? "Failed" : esc(r.outcome)}</span>
 <span class="time">${r.seconds ? Math.round(r.seconds) + "s" : "—"}</span>${arrow}</button>`;
 }
-function log(c) {
-  return `<div class="trials"><div class="row"><h2>Experiment log</h2><small>${c.runs.length} / ${c.budget || 12} runs</small></div>
-<div class="trial labels"><span>#</span><span>Configuration</span><span>Result</span><span class="time">Time</span></div>
-${c.runs.map(row).join("") || '<p class="placeholder">No experiments recorded.</p>'}
-${box(c.box, c.archived ? "View evidence in Box" : "Filing in Box")}</div>`;
-}
-function evidence(c) {
-  const ready = c.runs.filter(
-    (r) => r.outcome === "pass" || r.outcome === "fail",
+const symbols = {
+  cart: "M2 3h3l3 13h11l3-10H6m4 14a1 1 0 1 1-2 0 1 1 0 1 1 2 0m10 0a1 1 0 1 1-2 0 1 1 0 1 1 2 0",
+  log: "M10 6h11M10 12h11M10 18h11M2 6l2 2 3-4m-5 8 2 2 3-4m-5 8 2 2 3-4",
+  video: "M3 6h12v12H3zM15 10l6-4v12l-6-4",
+  notes: "M5 3h10l4 4v14H5zM14 3v5h5m-10 4h6m-6 4h4",
+};
+const badge = (key) =>
+  `<span class="symbol ${key}">${icon(symbols[key])}</span>`;
+const pageSize = 4;
+function log(c, page = 0) {
+  const first = page * pageSize;
+  const last = Math.min(first + pageSize, c.runs.length);
+  const link = box(
+    c.box,
+    c.archived ? "View evidence in Box" : "Filing in Box",
   );
+  const pager =
+    c.runs.length > pageSize
+      ? `<div class="paging"><button data-page="${page - 1}" aria-label="Previous runs" ${!page ? "disabled" : ""}>${arrow}</button><small>${first + 1}–${last} of ${c.runs.length}</small><button data-page="${page + 1}" aria-label="Next runs" ${last >= c.runs.length ? "disabled" : ""}>${arrow}</button></div>`
+      : "";
+  return `<section class="trials"><div class="row"><h2>${badge("log")}Experiment log</h2><small>${c.runs.length} / ${c.budget || 12} runs</small></div>
+<div class="trial labels"><span>#</span><span>Configuration</span><span>Result</span><span class="time">Time</span></div>
+${c.runs.slice(first, last).map(row).join("") || '<p class="placeholder">No experiments recorded.</p>'}
+${link || pager ? `<div class="logfoot">${link}${pager}</div>` : ""}</section>`;
+}
+function evidence(c, clip) {
+  const ready = c.runs.filter((r) => ["pass", "fail"].includes(r.outcome));
+  if (!ready.length) return "";
   const fail = ready.find((r) => r.outcome === "fail" && r.config === "Latest");
   const fix = ready.find(
     (r) => r.outcome === "pass" && /^(Revert|Remove) /.test(r.config),
   );
   const r =
-    fail || ready.findLast((r) => r.config === "Latest") || ready.at(-1);
-  return (
-    '<div class="reel"><div class="row"><h2>Video evidence</h2><small>' +
-    ready.length +
-    (ready.length === 1 ? " clip" : " clips") +
-    "</small></div>" +
-    (r
-      ? '<button class="poster" data-run="' +
-        r.n +
-        '" aria-label="Play checkout recording"><img src="' +
-        media(c, r, "checkout.png") +
-        '" alt="Checkout capture"><span class="play">' +
-        play +
-        "</span></button>" +
-        '<button data-run="' +
-        r.n +
-        '" class="watch">' +
-        (fail ? "Watch failure" : "Watch checkout") +
-        '<span>↗</span></button><span class="meta">' +
-        esc(r.config) +
-        " · Attempt " +
-        r.attempt +
-        " · " +
-        (r.outcome === "pass" ? "Passed" : "Failed") +
-        "</span>" +
-        (fix
-          ? '<button class="watch" data-run="' +
-            fix.n +
-            '">Watch fix in lab <span>↗</span></button>'
-          : "")
-      : '<p class="placeholder">Recordings appear after each checkout.</p>') +
-    "</div>"
-  );
+    ready.find((r) => r.n === clip) ||
+    fail ||
+    ready.findLast((r) => r.config === "Latest") ||
+    ready.at(-1);
+  const i = ready.indexOf(r);
+  const next = ready[(i + 1) % ready.length],
+    prev = ready.at(i - 1);
+  const controls =
+    ready.length > 1
+      ? `<div class="paging">
+<button data-clip="${prev.n}" aria-label="Previous clip">${arrow}</button>
+<small>${i + 1} / ${ready.length}</small>
+<button data-clip="${next.n}" aria-label="Next clip">${arrow}</button></div>`
+      : "";
+  return `<section class="reel">
+<div class="row"><h2>${badge("video")}Video evidence</h2>${controls}</div>
+<button class="poster" data-run="${r.n}" aria-label="Play checkout recording"><img src="${media(c, r, "checkout.png")}" alt="Checkout capture"><span class="play">${play}</span></button>
+<div class="row clip-info" aria-live="polite"><button class="watch" data-run="${r.n}">${esc(r.config)} · Attempt ${esc(r.attempt)}</button>
+<span class="stamp ${r.outcome}">${r.outcome === "pass" ? tick + "Passed" : "Failed"}</span></div>
+${fail && fix ? `<div class="compare"><button data-run="${fail.n}">${play} Watch failure</button><button data-run="${fix.n}">${play} Watch fix in lab</button></div>` : ""}
+</section>`;
 }
 function cartSummary(c) {
   if (!c.baseline) return "";
@@ -139,14 +145,14 @@ function cartSummary(c) {
     ["Order total", totals.receipt],
   ];
   return (
-    '<div class="cart"><h2>Test cart</h2><dl class="cart-summary">' +
+    `<section class="cart"><h2>${badge("cart")}Test cart</h2><dl class="cart-summary">` +
     rows
       .map(
         ([label, value]) =>
           "<div><dt>" + label + "</dt><dd>" + esc(value) + "</dd></div>",
       )
       .join("") +
-    "</dl></div>"
+    "</dl></section>"
   );
 }
 function backupTime(name) {
@@ -180,7 +186,15 @@ function report(c) {
   const overview = !selected;
   const noTest =
     !c.runs.length || c.runs.every((r) => r.outcome === "unavailable");
-  const intro = `<article class="sheet">
+  const tone =
+    c.verdict === "healthy"
+      ? "success"
+      : c.verdict === "solved"
+        ? "finding"
+        : !closed
+          ? "running"
+          : "review";
+  const intro = `<article class="sheet ${tone}">
     <div class="copy"><div><div class="quote">${caption}</div><h2>${heading}</h2>
     <p>${esc(c.detail || c.stage)}</p></div>${score(c.runs)}</div>
     <div class="footrow"><span>${shield}Lab-only checkouts</span><span>${esc(c.stage === "Complete" ? (noTest ? "No checkout attempted" : c.elapsed_s ? Math.round(c.elapsed_s) + "s total" : c.stage) : c.stage)}</span></div></article>`;
@@ -209,9 +223,11 @@ function report(c) {
     ),
   ].join("");
   const notes =
-    '<div class="notes"><div class="row"><h2>Case notes</h2><small>' +
+    `<details class="notes record"><summary>${badge("notes")}Case notes<small>` +
     esc(c.model || "Checking…") +
-    "</small></div>" +
+    "</small>" +
+    arrow +
+    "</summary>" +
     "<p>" +
     esc(
       (c.events || []).filter((s) => !s.includes("drafted")).join(" ") ||
@@ -237,19 +253,23 @@ function report(c) {
     c.verdict !== "could not reproduce"
       ? "<p><b>Trial summary</b> · " + esc(c.note) + "</p>"
       : "") +
-    "</details></div>";
+    "</details></details>";
+  const review = remedies(c);
+  const changes =
+    suspects || review
+      ? `<section class="changes ${c.cards.length > 2 ? "many" : ""}">${suspects}${review}</section>`
+      : "";
   return `<div class="casehead"><div><h2>${overview ? (c.scenario_origin ? "Scenario replay" : "Latest case") : "Case details"}</h2>
 <span class="num">#${esc(c.id.slice(-4).toUpperCase())}</span><span class="meta">${fmt(c.started)}</span></div>
 <button id="ask-case">${icon("M10 4q1 8 9 9-8 1-9 9-1-8-9-9 8-1 9-9ZM19 2v6m-3-3h6")}Ask Whodunit</button></div>
-<div class="grid"><section>${intro}${suspects}${remedies(c)}${log(c)}${notes}</section>
-<aside>${evidence(c)}${cartSummary(c)}</aside></div>`;
+<div class="grid">${intro}${cartSummary(c)}${changes}${log(c)}${evidence(c)}${notes}</div>`;
 }
 function remedies(c) {
   if (c.scenario_origin)
     return '<div class="notes"><h2>Scenario replay</h2><p>General coupon rules and virtual products on a clean lab database. This result cannot verify the original checkout, site configuration or order preservation. No repair access.</p></div>';
   if (!c.validated_alternatives?.length) return "";
   return (
-    '<div class="notes"><h2>Review a lab result</h2>' +
+    '<div class="notes repair"><h2>Lab results</h2>' +
     c.validated_alternatives
       .map(
         (a) =>
@@ -281,13 +301,8 @@ function remedies(c) {
       )
       .join("") +
     (c.repair
-      ? "<p>Operator decision · <b>" +
-        esc(c.repair.phase) +
-        "</b> · " +
-        esc(c.repair.slug) +
-        " → " +
-        esc(c.repair.to) +
-        "</p>" +
+      ? `<div class="decision"><span class="stamp ${c.repair.phase === "verified" ? "pass" : ""}">Repair · ${esc(c.repair.phase)}</span>${box(c.repair.folder, "Repair evidence")}</div>
+      <details><summary>Operator decision</summary><p>${esc(c.repair.slug)} → ${esc(c.repair.to)}</p>` +
         (c.repair.database_unchanged === true
           ? "<p>Full database matched the pre-repair snapshot.</p>"
           : "") +
@@ -297,9 +312,7 @@ function remedies(c) {
         (c.repair.check
           ? "<p>Post-check · " + esc(c.repair.check) + "</p>"
           : "") +
-        '<div class="links">' +
-        box(c.repair.folder, "Repair evidence") +
-        "</div>"
+        "</details>"
       : "<p>File replacement requires a separate owner decision in the store operator console. Plugin removals require manual review.</p>") +
     "</div>"
   );
@@ -867,6 +880,31 @@ $("player").onclose = () => {
 $("board").onclick = (e) => {
   if (e.target.closest("#ask-case")?.id === "ask-case")
     return $("assistant").click();
+  const control = e.target.closest("[data-page],[data-clip]");
+  if (control?.dataset.page !== undefined) {
+    const page = Number(control.dataset.page);
+    const direction = control.getAttribute("aria-label");
+    control.closest(".trials").outerHTML = log(current, page);
+    const next = $("board").querySelector(
+      '.trials [aria-label="' + direction + '"]',
+    );
+    (next.disabled
+      ? $("board").querySelector(".trials button[data-page]:enabled")
+      : next
+    ).focus({ preventScroll: true });
+    return;
+  }
+  if (control?.dataset.clip !== undefined) {
+    const direction = control.getAttribute("aria-label");
+    control.closest(".reel").outerHTML = evidence(
+      current,
+      Number(control.dataset.clip),
+    );
+    $("board")
+      .querySelector('.reel [aria-label="' + direction + '"]')
+      .focus({ preventScroll: true });
+    return;
+  }
   const b = e.target.closest("[data-run]");
   if (!b) return;
   const r = current.runs.find((x) => x.n === Number(b.dataset.run));

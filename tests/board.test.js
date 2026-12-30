@@ -363,3 +363,31 @@ test("empty workspace hides history and avoids invented trial counts", () => {
   assert.match(page.board.innerHTML, /No cases yet/);
   assert.doesNotMatch(page.board.innerHTML, /Passed/);
 });
+
+test("a report without recordings omits the player and keeps notes collapsible", () => {
+  const c = sample();
+  c.runs = [{ n: 1, outcome: "unavailable", config: "Latest" }];
+  const html = board(c).board.innerHTML;
+  assert.doesNotMatch(html, /class="reel"|class="score"/);
+  assert.match(html, /No checkout attempted/);
+  assert.match(html, /<details class="notes record"><summary>/);
+});
+test("case video opens on the latest failure and offers the verified clip separately", () => {
+  const c = sample();
+  c.verdict = "solved";
+  c.runs = ["Control", "Latest", "Latest", "Revert P1", "Revert P1"].map(
+    (config, i) => ({
+      n: i + 1,
+      config,
+      outcome: config === "Latest" ? "fail" : "pass",
+      attempt: 1,
+    }),
+  );
+  const html = board(c).board.innerHTML;
+  assert.match(html, /class="sheet finding"/);
+  assert.match(html, /class="poster" data-run="2"/);
+  assert.match(html, /data-run="4">.*Watch fix in lab/);
+  assert.match(html, /aria-label="Next runs"/);
+  assert.match(html, /data-clip="3" aria-label="Next clip"/);
+  assert.match(html, /3 of 5 runs passed/);
+});
