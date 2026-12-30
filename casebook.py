@@ -9,7 +9,7 @@ import time
 from contextlib import contextmanager
 
 from capture import capture
-from detective import investigate
+from detective import MAX_ATTEMPTS, investigate
 from engine import HOME, trial
 from gateway import Box, sha
 from planner import Planner
@@ -172,6 +172,13 @@ def group_alert(case, root):
         break
 
 
+def attempt_budget():
+    value = int(os.environ.get("WHODUNIT_ATTEMPTS", "12"))
+    if not 2 <= value <= MAX_ATTEMPTS or value % 2:
+        raise ValueError("Use an even attempt limit between 2 and 36")
+    return value
+
+
 def execute(text, nightly=False, started=None, *, fresh=False, scenario=None):
     reason = preflight(text) if not (fresh or nightly) else None
     if reason:
@@ -181,6 +188,7 @@ def execute(text, nightly=False, started=None, *, fresh=False, scenario=None):
         from onboarding import validate
 
         origin = validate(scenario[0], scenario[2])
+    budget = attempt_budget()
     with exclusive():
         t = stamp()
         token = t.strftime("%Y%m%dT%H%M%SZ-") + secrets.token_hex(2)
@@ -243,7 +251,9 @@ def execute(text, nightly=False, started=None, *, fresh=False, scenario=None):
             if nightly:
                 case["previous_incident"] = previous_incident(HOME, case)
             planner = Planner()
-            investigate(case, good, current, planner, past(box), play, save)
+            investigate(
+                case, good, current, planner, past(box), play, save, budget=budget
+            )
             group_alert(case, HOME)
             case["elapsed_s"] = round(time.monotonic() - clock, 2)
         except Exception as exc:

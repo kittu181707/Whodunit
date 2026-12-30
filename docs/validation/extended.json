@@ -1,0 +1,82 @@
+{
+  "single-2": {
+    "exact": 2,
+    "cases": 2,
+    "attempts": 16
+  },
+  "single-4": {
+    "exact": 4,
+    "cases": 4,
+    "attempts": 48
+  },
+  "single-5": {
+    "exact": 5,
+    "cases": 5,
+    "attempts": 60
+  },
+  "single-6": {
+    "exact": 6,
+    "cases": 6,
+    "attempts": 76
+  },
+  "single-7": {
+    "exact": 7,
+    "cases": 7,
+    "attempts": 90
+  },
+  "single-8": {
+    "exact": 8,
+    "cases": 8,
+    "attempts": 104
+  },
+  "single-16": {
+    "exact": 16,
+    "cases": 16,
+    "attempts": 240
+  },
+  "single-64": {
+    "exact": 64,
+    "cases": 64,
+    "attempts": 1216
+  },
+  "interaction-3": {
+    "exact": 3,
+    "cases": 3,
+    "attempts": 36
+  },
+  "independent-3": {
+    "inconclusive": 3,
+    "cases": 3,
+    "attempts": 30
+  },
+  "interaction-8": {
+    "exact": 28,
+    "cases": 28,
+    "attempts": 608
+  },
+  "independent-8": {
+    "inconclusive": 28,
+    "cases": 28,
+    "attempts": 336
+  },
+  "interaction-16": {
+    "exact": 120,
+    "cases": 120,
+    "attempts": 3104
+  },
+  "independent-16": {
+    "inconclusive": 120,
+    "cases": 120,
+    "attempts": 1680
+  },
+  "intermittent-8": {
+    "inconclusive": 8,
+    "cases": 8,
+    "attempts": 32
+  },
+  "insufficient-8": {
+    "inconclusive": 8,
+    "cases": 8,
+    "attempts": 32
+  }
+}

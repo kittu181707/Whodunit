@@ -189,11 +189,43 @@ class Snapshot:
         self.members = unpack(files["content.zip"])
 
 
+def software_trees(snapshot, section):
+    """Compare software, including code under cache-like paths, never archive timestamps."""
+    groups = {}
+    for path, data in getattr(snapshot, "members", {}).items():
+        base = "wp-content/" + section + "/"
+        if not path.startswith(base):
+            continue
+        root, sep, rest = path[len(base) :].partition("/")
+        slug = root if sep else root.removesuffix(".php")
+        name = (rest or root).lower()
+        parts = name.split("/")
+        # Narrow exclusions. Executable, stylesheet, template and config changes
+        # remain visible even in a directory called cache.
+        if name.endswith((".log", ".tmp", ".swp", ".pyc")) or parts[-1] in {
+            ".ds_store",
+            "thumbs.db",
+        }:
+            continue
+        if set(parts[:-1]) & {
+            "cache",
+            ".cache",
+            "logs",
+            "tmp",
+            "transients",
+        } and name.endswith((".cache", ".txt", ".dat", ".gz", ".json")):
+            continue
+        groups.setdefault(slug, []).append((path, data))
+    return {slug: tree_digest(sorted(entries)) for slug, entries in groups.items()}
+
+
 def diff(good, current):
     old, new = good.m, current.m
     changes = []
+    before, after = software_trees(good, "plugins"), software_trees(current, "plugins")
     for key, v in new["plugins"].items():
-        if v == old["plugins"].get(key):
+        same = v == old["plugins"].get(key)
+        if same and before.get(key) == after.get(key):
             continue
         u = new.get("updates", {}).get(key, {})
         observed = (
@@ -208,10 +240,19 @@ def diff(good, current):
         changes.append(
             {
                 "slug": key,
-                "change": "added" if key not in old["plugins"] else "updated",
+                "change": "added"
+                if key not in old["plugins"]
+                else "content"
+                if same
+                else "updated",
+                **(
+                    {"before_sha256": before.get(key), "after_sha256": after.get(key)}
+                    if same
+                    else {}
+                ),
                 "old": old["plugins"].get(key),
                 "new": v,
-                "migration": observed,
+                "migration": None if same else observed,
                 "status": "pending",
             }
         )
@@ -226,6 +267,10 @@ def unsupported_changes(good, current):
     for k, label in (("wordpress", "WordPress"), ("php", "PHP"), ("theme", "theme")):
         if old.get(k) != new.get(k):
             reasons.append(f"{label} {old.get(k)} -> {new.get(k)}")
+    if old.get("theme") == new.get("theme") and software_trees(
+        good, "themes"
+    ) != software_trees(current, "themes"):
+        reasons.append("theme files changed: " + ", ".join(old.get("theme", {})))
     reasons.extend(
         "removed plugin " + slug
         for slug in sorted(old["plugins"].keys() - new["plugins"].keys())

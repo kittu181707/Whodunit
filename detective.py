@@ -5,9 +5,12 @@ from scope import preflight
 from snapshots import compatible, diff, unsupported_changes
 
 
+MAX_ATTEMPTS = 36
+
+
 def investigate(case, good, current, planner, history, play, save, *, budget=12):
-    if type(budget) is not int or not 2 <= budget <= 12:
-        raise ValueError("Use a budget of 2 to 12 attempts")
+    if type(budget) is not int or not 2 <= budget <= MAX_ATTEMPTS:
+        raise ValueError(f"Use a budget of 2 to {MAX_ATTEMPTS} attempts")
     case["budget"] = budget
     patrol = case["source"] == "nightly"
     first_check = good is None
@@ -60,12 +63,13 @@ def investigate(case, good, current, planner, history, play, save, *, budget=12)
         )
     save()
 
-    def repeat(label, swap):
-        if len(case["runs"]) + 2 > budget:
+    def repeat(label, swap, *, screening=False):
+        repetitions = 1 if screening else 2
+        if len(case["runs"]) + repetitions > budget:
             return "exhausted", None
         results = []
-        for attempt in [1, 2]:
-            if len(case["runs"]) >= 12:
+        for attempt in range(1, repetitions + 1):
+            if len(case["runs"]) >= budget:
                 raise RuntimeError("Experiment budget reached")
             number = len(case["runs"]) + 1
             row = {
@@ -75,9 +79,10 @@ def investigate(case, good, current, planner, history, play, save, *, budget=12)
                 "outcome": "running",
                 "backup": current.name,
                 "reverted": list(swap),
+                "screening": screening,
             }
             case["runs"].append(row)
-            case["stage"] = f"Testing {label} · {attempt} of 2"
+            case["stage"] = f"Testing {label} · {attempt} of {repetitions}"
             save()
             r = play(
                 current,
@@ -104,7 +109,7 @@ def investigate(case, good, current, planner, history, play, save, *, budget=12)
                     )
             results.append((r["outcome"], r["step"]))
             save()
-        if results[0] != results[1] or results[0][0] not in ("pass", "fail"):
+        if results[0] != results[-1] or results[0][0] not in ("pass", "fail"):
             return "unstable", None
         return results[0]
 
@@ -211,34 +216,43 @@ def investigate(case, good, current, planner, history, play, save, *, budget=12)
         )
     remaining = {c["id"]: c for c in cards}
     observations = {}
+
+    def narrow(pool):
+        # Spend single observations only on routing when paired splits cannot
+        # fit. Control, latest and every individual remedy always repeat.
+        while len(pool) > 2:
+            split = (len(pool) + 1) // 2
+            group = pool[:split]
+            pairs = (len(pool) - 1).bit_length() + 1
+            available = budget - len(case["runs"])
+            # Do not weaken routing evidence if even single screens cannot
+            # fund both candidates at the last fork.
+            probe = pairs + 2 <= available < 2 * pairs
+            outcome, stage = repeat(
+                ("Screen group " if probe else "Undo group ")
+                + ", ".join(c["id"] for c in group),
+                [c["slug"] for c in group],
+                screening=probe,
+            )
+            if outcome == "pass":
+                pool = group
+            elif outcome == "fail" and stage == at:
+                pool = pool[split:]
+            else:
+                return []
+        return pool
+
     if len(cards) > 4:
-        # A half-test narrows the search. It never establishes a culprit on its own.
         pool = sorted(cards, key=lambda card: not card["prior"])
         case["events"].append(
-            "Testing groups of changes, then checking an individual change on its own."
+            "Group tests route the search. Only repeated individual trials can validate a remedy."
         )
-        while len(pool) > 1:
-            if len(case["runs"]) + 2 > budget:
-                return finish(
-                    "inconclusive",
-                    "The experiment budget ended before an individual change could be isolated.",
-                )
-            mid = (len(pool) + 1) // 2
-            group = pool[:mid]
-            if len(group) == 1:
-                break
-            result, stage = repeat(
-                "Undo group " + ", ".join(c["id"] for c in group),
-                [c["slug"] for c in group],
+        pool = narrow(pool)
+        if not pool:
+            return finish(
+                "inconclusive",
+                "Group tests disagreed, failed at another step or ran out of attempts.",
             )
-            if result == "pass":
-                pool = group
-            elif result == "fail" and stage == at:
-                pool = pool[mid:]
-            else:
-                return finish(
-                    "inconclusive", "Group tests disagreed or failed at another step."
-                )
         remaining = {c["id"]: c for c in pool}
     while remaining:
         if len(case["runs"]) + 2 > budget:
@@ -267,6 +281,50 @@ def investigate(case, good, current, planner, history, play, save, *, budget=12)
         if len(cards) > 4 and outcome == "pass":
             break
     hits = [c for c in cards if c["status"] == "implicated"]
+    if len(cards) > 4 and len(hits) == 1:
+        # Look for a second working alternative outside the first candidate.
+        # Never describe a bounded search as proof of a unique cause.
+        case["partial_search"] = True
+        others = [c for c in cards if c not in hits]
+        if budget - len(case["runs"]) >= 2 * ((len(others) - 1).bit_length() + 3):
+            result, step = repeat(
+                "Keep only " + hits[0]["id"], [c["slug"] for c in others]
+            )
+            if result == "pass":
+                case["interaction_verified"] = False
+                # Reserve room to test the proposed pair as well.
+                if budget - len(case["runs"]) >= 2 * (
+                    (len(others) - 1).bit_length() + 2
+                ):
+                    pool = narrow(others)
+                    if not pool:
+                        return finish(
+                            "inconclusive", "The follow-up search was unstable."
+                        )
+                    for other in pool:
+                        key = other["id"]
+                        result, step = repeat(
+                            ("Remove " if other["old"] is None else "Revert ") + key,
+                            [other["slug"]],
+                        )
+                        if result == "pass":
+                            other["status"] = "implicated"
+                            hits.append(other)
+                            break
+                        if result != "fail" or step != at:
+                            return finish(
+                                "inconclusive",
+                                "The second remedy could not be checked reliably.",
+                            )
+                    if len(hits) == 1:
+                        return finish(
+                            "inconclusive",
+                            "No second individual remedy explained the group results.",
+                        )
+            elif result != "fail" or step != at:
+                return finish("inconclusive", "The complementary check did not repeat.")
+            else:
+                case["partial_search"] = False
     if len(hits) not in (1, 2):
         for c in cards:
             c["status"] = "unproven"
@@ -311,6 +369,8 @@ def investigate(case, good, current, planner, history, play, save, *, budget=12)
     versions = ", ".join(
         f"{c['slug']} added at {c['new']}"
         if c["old"] is None
+        else f"{c['slug']} files changed at {c['new']}"
+        if c["change"] == "content"
         else f"{c['slug']} {c['old']} → {c['new']}"
         for c in hits
     )
@@ -319,6 +379,8 @@ def investigate(case, good, current, planner, history, play, save, *, budget=12)
         if len(hits) == 2
         else "Undoing this change restored checkout twice with the latest data."
     )
+    if len(cards) > 4 and len(hits) == 1:
+        explanation += " Other contributors were not excluded."
     if len(hits) == 2:
         explanation += (
             " Checkout also passed after undoing both changes together."

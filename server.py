@@ -16,7 +16,8 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from casebook import exclusive, execute
+from casebook import attempt_budget, exclusive, execute
+from detective import MAX_ATTEMPTS
 from companion import PRIVATE, health, remember
 from engine import HOME
 from planner import Planner
@@ -104,6 +105,7 @@ def cases():
     return {
         "health": health(timeline),
         "conversation": not READONLY,
+        "attempt_budget": attempt_budget(),
         "store_url": store_url(),
         "cases": reports,
         "patrol": patrol,
@@ -240,7 +242,7 @@ def launch(request: Request, complaint: str, fresh=False):
 def evidence(token: str, n: int, name: str):
     if (
         not ID.fullmatch(token)
-        or not 1 <= n <= 12
+        or not 1 <= n <= MAX_ATTEMPTS
         or name not in ("checkout.png", "checkout.webm", "php.log")
     ):
         raise HTTPException(404)
