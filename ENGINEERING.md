@@ -18,7 +18,7 @@ Use the three private Sprites and the provisioning instructions in [README](READ
 
 ## Repair boundary
 
-The board presents lab-validated alternatives. The store's authenticated Fly operator, separate from the model, controls a Linux-only maintenance CLI. The backup TCP service accepts no maintenance commands. A trusted operator must review compatibility and stop writers first. The CLI below uses existing Fly access. Use the actual case ID, slug and full reviewed digest printed for this proposal.
+The board presents lab-validated alternatives. The store's authenticated Fly operator runs a [local browser console](docs/operator.md) or CLI. Both call the same Linux maintenance code on the store. The model cannot use either interface. The backup TCP service accepts no maintenance commands. A trusted operator must review compatibility and stop writers first. The CLI below uses existing Fly access. Use the actual case ID, slug and full reviewed digest printed for this proposal.
 
 ```sh
 python ops/owner.py --org "$ORG" prepare "$CASE" "$SLUG"
@@ -26,9 +26,9 @@ python ops/owner.py --org "$ORG" status "$CASE"
 # Only after explicit owner approval
 python ops/owner.py --org "$ORG" approve "$CASE" "$DIGEST"
 # To decline a pending plan instead
-python ops/owner.py --org "$ORG" reject "$CASE"
+python ops/owner.py --org "$ORG" reject "$CASE" "$DIGEST"
 # After interruption inspect status first. Recover an unfinished exchange only.
-python ops/owner.py --org "$ORG" recover "$CASE"
+python ops/owner.py --org "$ORG" recover "$CASE" "$DIGEST"
 ```
 
 The operator must trust the Box account, store and agent. The digest binds the evidence and state, and Fly operator access provides authorization. Preparation verifies two failing latest runs, matching control and individual repair receipts, the exact Box pair, unchanged schema, a recorded migration-free update, database and archive hashes, and PHP and WordPress versions. It prepares one directory outside the web root. New plugin removal, ambiguous migrations and unconfirmed pairs cannot be applied. Plans expire after 30 minutes. Rejection, reuse, content drift or changed business data block approval. The operator wrapper calls a fresh isolated checkout after an atomic directory exchange. A failed check or changed database requires recovery or intervention. The store retains a journal and the original directory. Recovery means the pre-repair code is back, which may still have the original defect. Recovery does not establish business health.
@@ -47,7 +47,7 @@ Run `python -m unittest discover -s tests -b`, `node --test tests/board.test.js`
 | Deliberate guest coupon update on the private store | 6 | 6.44 | 3.13 | 168.85 | 18/18 | 7,531,043 |
 | Owner-approved file exchange, fresh post-check | 4 | 7.55 | 3.22 | 102.51 | 12/12 | 4,797,732 |
 
-The Windows run passed 96 Python tests and 11 Node board tests. Ruff checked 52 formatted Python files. Six recovery tests additionally ran under Linux on the store Sprite with temporary fixtures. No storefront changes are made by those unit tests. Application logic, live browser runs and generated failure sets are reported separately. The selector benchmark used 0.0312 seconds of local process CPU in one run, excluding imports. The Fly agent counter showed 8 of its 10 cent cap and the lab 12 of 40 cents at the sampled time. These are delayed cumulative counters for the demo environment, including other work, and not a per-case price.
+The updated Windows run passed 113 Python tests and 13 Node board tests. Ruff lint and formatting checks passed. The browser decision flow also passed in Chromium with a test operator. Six recovery tests additionally ran under Linux on the store Sprite with temporary fixtures. No storefront changes are made by those unit tests. Application logic, live browser runs and generated failure sets are reported separately. The selector benchmark used 0.0312 seconds of local process CPU in one run, excluding imports. The Fly agent counter showed 8 of its 10 cent cap and the lab 12 of 40 cents at the sampled time. These are delayed cumulative counters for the demo environment, including other work, and not a per-case price.
 
 Each row is one run. Elapsed time includes retrieval and the investigation through reporting, excluding final Box archival. Synthetic elapsed time includes fixture setup. Restore times include lab wake and checkpoint restore, excluding data transfer and browser work. The working storefront snapshot took 11.1 seconds. Both randomized faults were correctly identified in the two generated cases. The interaction passed separately after removing each participant. The control removed both. Temporary synthetic recordings stayed on the agent. The private owner workflow archives videos, screenshots, PHP logs, reports and checks in Box. A fresh public page check for example.com returned HTTP 200 from the deployed agent in 73 ms with no checkout. No compute billing or controlled rebuild comparison was inferred from wall time.
 
@@ -65,7 +65,29 @@ After explicit approval for this case, the operator exchanged the Guest Offers 1
 
 The final cart check waits for WooCommerce to acknowledge each change and opens the cart again. The first implementation reloaded before the write completed and failed its quantity assertion. In the isolated lab the revised check observed HTTP 200 for both changes and quantities 1, 2 and 1 on page loads. The original private storefront returned HTTP 200 and four catalog entries at 1360px and 390px. Its stylesheet initially pointed at loopback on the external hostname. An early host-specific origin setting corrected this and both the home page and CSS returned 200 in a host-header check. The board rendered within 1440px and 390px, played the 1280px-wide failure recording, answered a repair-history question and returned only public observations for an unpaired URL.
 
-[WooCommerce issue 50329](https://github.com/woocommerce/woocommerce/issues/50329) describes mixed-case guest email removing a restricted coupon at order placement. An isolated check created a temporary email-limited coupon on WooCommerce 11.4.1. Both lowercase and uppercase addresses reached matching discounted receipts. The historical defect did not reproduce. This separate test does not change the automated coupon selector. No independent third-party plugin incident has been diagnosed and repaired in this evaluation.
+[WooCommerce issue 50329](https://github.com/woocommerce/woocommerce/issues/50329) describes mixed-case guest email removing a restricted coupon at order placement. An isolated check created a temporary email-limited coupon on WooCommerce 11.4.1. Both lowercase and uppercase addresses reached matching discounted receipts. The historical defect did not reproduce. This separate test does not change the automated coupon selector. The separate incident below reproduced. No third-party merchant site was modified.
+
+## Published plugin conflict
+
+A [WordPress.org support report](https://wordpress.org/support/topic/v1-27-0-issue-with-woocommerce-checkout/) describes a guest checkout problem with two published extensions. We used WooCommerce 11.4.1 in the private Fly lab. The report described 11.0.1. We enabled MC4WP's WooCommerce integration without connecting a mailing account. Each trial started from the same v1 checkpoint. A preliminary restore error required a retry before the complete sequence.
+
+| Installed additions | Guest checkout | Elapsed seconds per trial |
+| --- | --- | --- |
+| Neither | 2 passes | 22.58, 20.78 |
+| FAZ Cookie Manager 1.27.0 and MC4WP 4.14.0 | 2 failures | 45.91, 42.42 |
+| MC4WP 4.14.0 only | 2 passes | 25.05, 24.94 |
+| FAZ Cookie Manager 1.27.0 only | 2 passes | 28.83, 28.28 |
+
+Timings include restoration, package transfer, activation and checkout. The [failure screenshot](docs/extension-replay/checkout.png) shows the login requirement. The verifier groups the initial guest email field check with the add-to-cart step, so the recorded failure label alone can be misleading. There was already an item in the cart.
+
+The test harness specified the trial matrix. Afterward, [the offline assessment](ops/assess_replay.py) ran the normal investigation engine and response checks against the [recorded observations](docs/extension-replay/report.json). It used each observation once and identified a joint conflict within eight attempts. This shows that removing either addition worked in this configuration. It does not identify which maintainer should change code. This was a direct lab reproduction with offline diagnosis. It did not exercise automatic Box selection or change the paired shop. Added plugins are only removed in the lab. See [reproduction instructions](docs/operator.md#reproduce-the-engineering-checks).
+
+## Follow-up verification
+
+- **Recovery drill** — The first attempt unexpectedly passed after the exchange. The cause remains uncertain. We reset the disposable lab, created the faulty replacement after the healthy run and checked the plugin version, files and active filter. A real directory exchange then caused coupon failure. Restoring the original directory allowed two fresh orders to complete. The earlier lab order remained present. [The drill](tests/live_recovery.py) uses a test decision. No failed repair was applied to the shop. The owner wrapper separately tests recovery and recording a fresh check with a controlled backend.
+- **WordPress export** — [The live lab check](tests/live_export.py) invoked the exporter through WP-CLI against WooCommerce, exported two items and one rule and reconstructed the catalog. A generated item went from 67.00 to 58.96 with an 8.04 discount and a matching receipt. The original coupon string was excluded. The deployed ZIP matched the exporter. Local tests used an in-memory Box substitute for the scenario upload. No independent merchant admin session or full merchant transfer was tested.
+- **Owner controls** — Live browser testing caught an empty Fly argument in journal reads. After correction, [the console](ops/console.py) displayed the existing verified repair and post-check on desktop and at 360px. The earlier approval was never replayed. The local browser test exercises cancel, rejection, approval and interrupted recovery with a stand-in operator. It waits for server readiness after an initial connection race.
+- **Private agent** — The board loaded at 1440px and 390px, played the failure recording and retained an order-preservation question across reload. Its answer matched the recorded database check. The deployed service restarted and the agent's server, discussion and investigation files matched local hashes. The nightly schedule was enabled. Duplicate suppression and stale-check behavior were tested locally. A new scheduled failure and browser notification delivery were not observed live.
 
 ## Architecture and competitive context
 
@@ -77,4 +99,4 @@ The final cart check waits for WooCommerce to acknowledge each change and opens 
 
 ## Remaining limits
 
-The system is single-store. Guest checkout, price and coupon complaints use one discovered cart, English block checkout and cash on delivery. Product discovery includes simple products and concrete variations. No real payment, arbitrary shipping selection, email-restricted coupon discovery, universal host onboarding, multisite, automatic rollback of a database or production deployment is claimed. Free model quality varies and its prose is advisory. Unsupported complaints can be rejected by conservative keyword rules. The owner question UI reads recent cases and is limited to a small set of topics. There is no independent repair login on the board, multi-user access model or externally delivered alert system. The lab cannot safely process actively hostile code. Documented merchant incidents must be reproduced separately from generated faults before claiming real-world coverage.
+The agent has one fully paired store. Additional manual scenarios are separate from its health and repair history. Guest checkout, price and coupon complaints use one discovered cart, English block checkout and cash on delivery. Product discovery includes simple products and concrete variations. No real payment, arbitrary shipping selection, email-restricted coupon discovery, universal host onboarding, multisite, automatic rollback of a database or production deployment is claimed. Free model quality varies and its prose is advisory. Unsupported complaints can be rejected by conservative keyword rules. The owner question UI reads recent cases and is limited to a small set of topics. There is no independent repair login on the board, multi-user access model or externally delivered alert system. The lab cannot safely process actively hostile code. Next priorities are an authorized external staging import from WordPress through Box, another independent incident on a different configuration, scheduled alert delivery checks and recovery after a process crash. A single reproduced conflict gives no estimate of general accuracy.

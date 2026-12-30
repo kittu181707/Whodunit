@@ -193,8 +193,9 @@ function report(c) {
       }[c.verdict] || "Review results"
     : "Investigating…";
   const snapshot = c.backups || [];
-  const caption =
-    c.source === "backup"
+  const caption = c.scenario_origin
+    ? "Scenario · " + esc(c.scenario_origin) + " · Isolated catalog replay"
+    : c.source === "backup"
       ? "On-demand backup and checkout"
       : c.source === "nightly"
         ? "Scheduled checkout test"
@@ -293,6 +294,8 @@ function report(c) {
   );
 }
 function remedies(c) {
+  if (c.scenario_origin)
+    return '<div class="notes"><h2>Scenario replay</h2><p>General coupon rules and virtual products on a clean lab database. This result cannot verify the original checkout, site configuration or order preservation. No repair access.</p></div>';
   if (!c.validated_alternatives?.length) return "";
   return (
     '<div class="notes"><h2>Review a lab result</h2>' +
@@ -307,7 +310,21 @@ function remedies(c) {
           esc(a.to || "remove in lab") +
           " · Passed trials " +
           esc(a.trials.join(", ")) +
-          "</p>",
+          "</p>" +
+          (c.stage === "Complete" &&
+          !state.readonly &&
+          (!c.repair ||
+            ["pending", "awaiting check"].includes(c.repair.phase)) &&
+          c.interaction_verified !== false &&
+          c.cards.some(
+            (k) => k.slug === a.slug && k.migration === false && k.old,
+          )
+            ? '<div class="links"><a target="_blank" rel="noopener noreferrer" href="http://127.0.0.1:8976/#' +
+              encodeURIComponent(c.id) +
+              "/" +
+              encodeURIComponent(a.slug) +
+              '">Review in owner console ↗</a></div><p>Requires the owner console running on this computer.</p>'
+            : ""),
       )
       .join("") +
     (c.repair
@@ -320,6 +337,9 @@ function remedies(c) {
         "</p>" +
         (c.repair.database_unchanged === true
           ? "<p>Full database matched the pre-repair snapshot.</p>"
+          : "") +
+        (c.repair.recovery_check
+          ? "<p>Recovery check · " + esc(c.repair.recovery_check) + "</p>"
           : "") +
         (c.repair.check
           ? "<p>Post-check · " + esc(c.repair.check) + "</p>"
@@ -389,8 +409,40 @@ $("question").onsubmit = async (e) => {
   e.preventDefault();
   const q = $("query").value.trim(),
     link = q.match(/https?:\/\/\S+/i);
+  if (!link && state.conversation && current) {
+    const id = current.id;
+    $("ask").disabled = true;
+    $("answer").textContent = "Reading this case…";
+    try {
+      const response = await fetch("/api/discussion/" + id, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Whodunit": "board" },
+        body: JSON.stringify({ text: q }),
+      });
+      const data = await response.json();
+      if (!response.ok)
+        throw Error(
+          typeof data.detail === "string"
+            ? data.detail
+            : "Ask a shorter question.",
+        );
+      showThread(id, data);
+      $("answer").textContent =
+        "Saved to this case. New case starts a separate investigation.";
+      $("query").value = "";
+    } catch (error) {
+      $("answer").textContent = error.message;
+    } finally {
+      $("ask").disabled = false;
+    }
+    return;
+  }
   if (!link) {
     $("answer").textContent = answerQuestion(q, current, state.cases);
+    return;
+  }
+  if (current?.scenario_origin) {
+    $("answer").textContent = "Return to the paired store to check a URL.";
     return;
   }
   $("ask").disabled = true;
@@ -425,15 +477,112 @@ $("question").onsubmit = async (e) => {
     $("ask").disabled = false;
   }
 };
+let conversationID = null;
+function showThread(id, rows) {
+  if (current?.id !== id) return;
+  $("thread").innerHTML = rows
+    .map(
+      (r) =>
+        '<div class="ownerq">' +
+        esc(r.question) +
+        '</div><div class="reply">' +
+        esc(r.answer) +
+        (r.references || [])
+          .map(
+            (ref) =>
+              '<button data-case="' +
+              esc(ref) +
+              '">View ' +
+              esc(ref.slice(-4)) +
+              " ↗</button>",
+          )
+          .join("") +
+        "</div>",
+    )
+    .join("");
+  $("thread").scrollTop = $("thread").scrollHeight;
+}
+$("thread").onclick = (e) => {
+  if (e.target.dataset.case) moveTo(e.target.dataset.case);
+};
+$("prompts").onclick = (e) => {
+  if (e.target.tagName === "BUTTON") {
+    $("query").value = e.target.textContent;
+    $("question").requestSubmit();
+  }
+};
+$("alerts").onclick = async () => {
+  if (!("Notification" in window)) return;
+  const enabled =
+    typeof localStorage !== "undefined" &&
+    localStorage.getItem("alerts") === "on";
+  const wanted =
+    !enabled && (await Notification.requestPermission()) === "granted";
+  localStorage.setItem("alerts", wanted ? "on" : "off");
+  render();
+  await refresh();
+};
+function summary() {
+  const h = state.health;
+  if (!h || current?.scenario_origin) {
+    $("health").hidden = true;
+    return;
+  }
+  $("health").hidden = false;
+  $("condition").textContent = h.state;
+  $("verified").textContent = h.last_pass
+    ? fmt(h.last_pass)
+    : "No verified backup yet";
+  $("health").className = h.alert ? "attention" : "";
+  const enabled =
+    typeof localStorage !== "undefined" &&
+    localStorage.getItem("alerts") === "on";
+  $("alerts").hidden = state.readonly || !("Notification" in window);
+  $("alerts").textContent = enabled
+    ? "Mute browser alerts"
+    : "Enable browser alerts";
+  if (
+    enabled &&
+    h.alert &&
+    localStorage.getItem("alert-seen") !== h.alert &&
+    "Notification" in window &&
+    Notification.permission === "granted"
+  ) {
+    try {
+      new Notification("Whodunit · " + h.state, {
+        body: "Open the private board to review the latest evidence.",
+        tag: h.alert,
+      });
+      localStorage.setItem("alert-seen", h.alert);
+    } catch {
+      $("alerts").textContent = "Browser alerts unavailable";
+    }
+  }
+}
 function render() {
   const list = [...state.cases, state.patrol].filter(Boolean);
   current = list.find((c) => c.id === selected) || list[0];
+  summary();
+  if (state.conversation && current && conversationID !== current.id) {
+    const id = current.id;
+    conversationID = id;
+    $("thread").replaceChildren();
+    $("answer").textContent =
+      "Questions stay with this case. Use New case for a fresh investigation.";
+    fetch("/api/discussion/" + id)
+      .then((r) => (r.ok ? r.json() : []))
+      .then((rows) => showThread(id, rows))
+      .catch(() => {});
+  }
   $("store").textContent =
-    current?.baseline?.selection.store || "WooCommerce store";
+    current?.baseline?.selection.store ||
+    current?.scenario_origin ||
+    "WooCommerce store";
   $("connected").textContent = state.store_url
     ? "Connected shop · " + state.store_url
     : "No store URL paired. Public checks never open a case.";
-  $("backup").disabled = state.busy || state.readonly;
+  $("backup").disabled =
+    state.busy || state.readonly || !!current?.scenario_origin;
   $("backup").title = state.readonly
     ? "Read-only evidence copy"
     : "Save a fresh snapshot in Box and check it in the isolated lab";
@@ -441,14 +590,22 @@ function render() {
     state.busy && state.cases.some((c) => c.source === "backup" && !c.verdict)
       ? "Checking backup…"
       : "Back up and check now";
-  $("open").disabled = state.busy || state.readonly;
+  $("open").disabled =
+    state.busy || state.readonly || !!current?.scenario_origin;
+  if (current?.scenario_origin) {
+    $("connected").textContent =
+      "Manual scenario · " +
+      current.scenario_origin +
+      " · Upload a fresh export to recheck. The paired store is separate.";
+    $("backup-label").textContent = "Manual scenario";
+  }
   $("open").title = state.readonly
     ? "Read-only evidence copy"
     : state.busy
       ? "A checkout is in progress"
       : "Open a new case";
   const p = state.patrol;
-  $("patrol").disabled = !p;
+  $("patrol").disabled = !p || !!current?.scenario_origin;
   $("patrol").innerHTML = p
     ? '<i class="dot ' +
       (p.verdict === "healthy" ? "" : "amber") +
@@ -476,8 +633,14 @@ async function refresh() {
       $("board").textContent = "Waiting for a private connection to the agent…";
   }
   if (
-    !document.hidden &&
-    (state.busy || !current || ($("backup").disabled && !state.readonly))
+    (!document.hidden ||
+      (typeof localStorage !== "undefined" &&
+        localStorage.getItem("alerts") === "on")) &&
+    (state.busy ||
+      !current ||
+      ($("backup").disabled && !state.readonly) ||
+      (typeof localStorage !== "undefined" &&
+        localStorage.getItem("alerts") === "on"))
   )
     timer = setTimeout(refresh, state.busy ? 3000 : 30000);
 }
@@ -497,6 +660,7 @@ $("history").onclick = () => {
           esc(c.id) +
           '"><span><small>' +
           nameOf(c) +
+          (c.scenario_origin ? " · " + esc(c.scenario_origin) : "") +
           " · " +
           fmt(c.started) +
           "</small>" +
@@ -632,6 +796,11 @@ $("complaint").onsubmit = async (e) => {
 refresh();
 
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden) refresh();
+  if (
+    !document.hidden ||
+    (typeof localStorage !== "undefined" &&
+      localStorage.getItem("alerts") === "on")
+  )
+    refresh();
   else clearTimeout(timer);
 });

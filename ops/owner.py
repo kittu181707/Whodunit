@@ -33,7 +33,10 @@ def operator(a, action, value=""):
     ):
         raise ValueError("Unexpected case, digest or slug")
     script = 'cd ~/whodunit/app && python3 -m store.repair "$@"'
-    output = invoke(a, "store", ["bash", "-lc", script, "owner", action, a.case, value])
+    args = ["bash", "-lc", script, "owner", action, a.case]
+    if value:
+        args.append(value)
+    output = invoke(a, "store", args)
     print(output, flush=True)
     return json.loads(
         next(line for line in output.splitlines() if line.startswith('{"phase":'))
@@ -66,19 +69,35 @@ def sync(a):
     )
 
 
-def main(a):
-    if a.action != "approve":
-        operator(a, a.action, a.value)
+def main(a, progress=lambda _: None):
+    if a.action == "recover":
+        progress("Checking interrupted repair")
+        current = operator(a, "status")
+        if (
+            current["phase"] not in ("switching", "awaiting check", "recovering")
+            or current.get("approval") != a.value
+        ):
+            raise ValueError("Recovery requires the exact interrupted approval")
+        result = operator(a, "recover", a.value)
         sync(a)
-        return
+        if result["phase"] == "original files restored":
+            return check_restored(a, progress)
+        return result
+    if a.action != "approve":
+        record = operator(a, a.action, a.value)
+        sync(a)
+        return record
     if not re.fullmatch("[a-f0-9]{64}", a.value):
         raise ValueError("Pass the exact reviewed plan digest")
+    progress("Checking store and swapping approved files")
+    state = operator(a, "approve", a.value)
     try:
-        state = operator(a, "approve", a.value)
         if state["phase"] != "awaiting check":
             raise RuntimeError("Inspect store journal")
+        progress("Checking out on a fresh copy")
         post = followup(a)
         print("Post-check", post, flush=True)
+        progress("Comparing database, plugin and receipt")
         final = operator(a, "verify", post)
     except (
         subprocess.SubprocessError,
@@ -94,11 +113,27 @@ def main(a):
             state["phase"] in ("switching", "awaiting check", "recovering")
             and state.get("approval") == a.value
         ):
-            operator(a, "recover")
+            recovered = operator(a, "recover", a.value)
+            if (
+                isinstance(recovered, dict)
+                and recovered.get("phase") == "original files restored"
+                and "plan" in recovered
+            ):
+                sync(a)
+                return check_restored(a, progress)
         raise
     sync(a)
-    if final["phase"] != "verified":
-        sys.exit("Repair unverified. Check the journal and original business failure.")
+    if final["phase"] == "original files restored":
+        return check_restored(a, progress)
+    return final
+
+
+def check_restored(a, progress):
+    progress("Testing checkout again after restoring original files")
+    check = followup(a)
+    result = operator(a, "record-recovery", check)
+    sync(a)
+    return result
 
 
 if __name__ == "__main__":
@@ -110,4 +145,7 @@ if __name__ == "__main__":
     )
     p.add_argument("case")
     p.add_argument("value", nargs="?", default="")
-    main(p.parse_args())
+    args = p.parse_args()
+    result = main(args)
+    if args.action == "approve" and result["phase"] != "verified":
+        sys.exit("Repair unverified. Inspect the recovery result.")

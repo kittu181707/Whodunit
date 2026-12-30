@@ -45,9 +45,41 @@
         </button>
       </div>
       <p role="alert" id="backup-error" hidden></p>
+      <div id="health" hidden>
+        <div>
+          <small>Last observed checkout</small><strong id="condition"></strong>
+        </div>
+        <div>
+          <small>Last verified pass</small><strong id="verified"></strong>
+        </div>
+        <button class="plain" id="alerts">Enable browser alerts</button>
+      </div>
       <details id="tools">
-        <summary>Check a website or ask about a case</summary>
+        <summary>Ask Whodunit or check a website</summary>
         <p id="connected"></p>
+        <details class="export">
+          <summary>Connect a different WooCommerce store</summary>
+          <p>
+            For authorized staging stores,
+            <a href="/wordpress/whodunit.zip">download the WordPress exporter</a
+            >. Install it in WordPress and open Tools → Whodunit. Review your
+            export with your operator, then import it with the matching reviewed
+            software packages. A scenario includes up to 20 virtual products and
+            general coupon rules. It excludes orders, passwords, payment
+            settings and original coupon codes.
+          </p>
+          <p>
+            This is a manual, isolated replay. Refresh it with a new export
+            after software changes. Store repairs stay disabled.
+          </p>
+        </details>
+        <div id="thread" aria-live="polite"></div>
+        <div id="prompts">
+          <button>What changed?</button
+          ><button>Has this happened before?</button
+          ><button>Which fix passed?</button
+          ><button>Are my orders safe?</button>
+        </div>
         <form id="question">
           <input
             id="query"

@@ -1,0 +1,113 @@
+"""Disposable WooCommerce regression harness. No owner decision, store connection or Box."""
+
+import json
+import secrets
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+from store.repair import change, digest, fingerprint, finish
+
+SITE = Path.home() / "whodunit/site"
+
+
+def wp(*args):
+    return subprocess.check_output(["wp", *args], cwd=SITE, timeout=45).decode().strip()
+
+
+def browser(expected):
+    Path("config.json").write_text(json.dumps({"baseline": expected}))
+    Path("started").touch()
+    result = json.loads(
+        subprocess.check_output([sys.executable, "verify.py"], timeout=100)
+    )
+    print(result["outcome"], result["step"], result["totals"], flush=True)
+    return result
+
+
+def orders():
+    return json.loads(
+        wp("eval", "echo wp_json_encode(wc_get_orders(['limit'=>-1,'return'=>'ids']));")
+    )
+
+
+def exercise():
+    if (
+        Path.cwd() != SITE.parent / "trial"
+        or wp("option", "get", "home") != "http://127.0.0.1:8080"
+        or not __debug__
+    ):
+        raise SystemExit("Requires a disposable checkpoint with no store access")
+    connectors = json.loads(
+        subprocess.check_output(["sprite-env", "connectors", "list"])
+    )
+    if connectors["connections"]:
+        raise SystemExit("Unexpected connectors")
+    slug = "trial-" + secrets.token_hex(4)
+    plugin = SITE / "wp-content/plugins" / slug
+    folder = Path("journal")
+    alt = folder / "alternate"
+    plugin.mkdir()
+    alt.mkdir(parents=True)
+    header = "<?php\n/* Plugin Name: " + slug + "\nVersion: "
+    (plugin / "main.php").write_text(header + "2.0\n*/\n")
+    wp("plugin", "activate", slug)
+    wp(
+        "eval",
+        """update_option('woocommerce_enable_coupons','yes');
+        $c=new WC_Coupon();$c->set_code('test-'.wp_rand(10000,99999));$c->set_amount(10);
+        $c->set_discount_type('percent');$c->save();""",
+    )
+    control = browser(None)
+    assert control["outcome"] == "pass" and control["selection"]["coupon"]
+    cart = {k: control[k] for k in ("selection", "totals")}
+    first = orders()
+    assert first
+    (alt / "main.php").write_text(
+        header + "1.0\n*/\nadd_filter('woocommerce_coupon_is_valid','__return_false');"
+    )
+    assert slug + "/main.php" in json.loads(
+        wp("option", "get", "active_plugins", "--format=json")
+    )
+    print("Before exchange", wp("plugin", "get", slug, "--field=version"), flush=True)
+    plan = {
+        "broken": fingerprint(plugin),
+        "repair": fingerprint(alt),
+        "state": first,
+        "created": time.time(),
+        "expires": time.time() + 240,
+    }
+    record = {"phase": "pending", "plan": plan}
+    # Test-only decision against a random scratch directory on a disposable site.
+    change(folder, record, plugin, digest(plan), orders)
+    assert fingerprint(plugin) == plan["repair"]
+    print(
+        "After exchange",
+        wp("plugin", "get", slug, "--field=version"),
+        wp(
+            "eval",
+            "echo (int)has_filter('woocommerce_coupon_is_valid','__return_false');",
+        ),
+        flush=True,
+    )
+    failed = browser(cart)
+    finish(folder, record, plugin, failed["outcome"] == "pass")
+    assert failed["outcome"] == "fail" and failed["step"] == "Apply coupon"
+    assert (
+        record["phase"] == "original files restored"
+        and fingerprint(plugin) == plan["broken"]
+    )
+    assert set(first) <= set(orders())
+    for _ in range(2):
+        check = browser(cart)
+        assert check["outcome"] == "pass" and check["totals"] == control["totals"]
+    assert set(first) <= set(orders())
+    print(
+        "Verified isolated failure recovery, pre-existing lab orders retained",
+        len(first),
+    )
+
+
+if __name__ == "__main__":
+    exercise()

@@ -1,21 +1,25 @@
 """One private owner-facing UI. The environment supplies Fly's Sprite URL authentication."""
 
 import http.client
+import io
 import json
 import os
 import queue
 import re
 import threading
+import zipfile
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from casebook import exclusive, execute
+from companion import PRIVATE, health, remember
 from engine import HOME
+from planner import Planner
 from scope import preflight
 from sitecheck import inspect_page, target
 
@@ -44,8 +48,24 @@ def board():
     return FileResponse(ROOT / "index.html")
 
 
+@app.get("/wordpress/whodunit.zip")
+def extension():
+    file = ROOT.parent / "wordpress" / "whodunit" / "whodunit.php"
+    if not file.is_file():
+        raise HTTPException(404)
+    output = io.BytesIO()
+    with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as bundle:
+        bundle.write(file, "whodunit/whodunit.php")
+    return Response(
+        output.getvalue(),
+        media_type="application/zip",
+        headers={"Content-Disposition": "attachment; filename=whodunit.zip"},
+    )
+
+
 @app.get("/api/board")
 def cases():
+    timeline = []
     reports = []
     patrol = None
     running = False
@@ -75,11 +95,15 @@ def cases():
                 for row in case["runs"]:
                     if row["outcome"] == "running":
                         row["outcome"] = "error"
+        if not case.get("scenario_origin"):
+            timeline.append(case)
         if case["source"] == "nightly" and not patrol:
             patrol = case
         if case["opened"] and len(reports) < 50:
             reports.append(case)
     return {
+        "health": health(timeline),
+        "conversation": not READONLY,
         "store_url": store_url(),
         "cases": reports,
         "patrol": patrol,
@@ -118,6 +142,47 @@ def store_url():
     )
 
 
+class Question(BaseModel):
+    text: str = Field(min_length=1, max_length=240)
+
+
+@app.get("/api/discussion/{token}")
+def discussion(token: str):
+    if not ID.fullmatch(token) or READONLY:
+        raise HTTPException(404)
+    path = DATA / token / "discussion.json"
+    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else []
+
+
+@app.post("/api/discussion/{token}")
+def ask(token: str, request: Request, body: Question):
+    authorize(request)
+    if not ID.fullmatch(token):
+        raise HTTPException(404)
+    snapshot = cases()
+    by_id = {c["id"]: c for c in [*snapshot["cases"], snapshot["patrol"]] if c}
+    if token not in by_id:
+        raise HTTPException(404)
+    try:
+        return remember(
+            DATA,
+            by_id[token],
+            [
+                by_id[i]
+                for i in sorted(by_id, reverse=True)
+                if by_id[i].get("scenario_origin")
+                == by_id[token].get("scenario_origin")
+            ],
+            body.text,
+            Planner,
+            status=None if by_id[token].get("scenario_origin") else snapshot["health"],
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            422, "Remove private data and ask a case question."
+        ) from exc
+
+
 class Website(BaseModel):
     url: str = Field(max_length=512)
 
@@ -142,9 +207,7 @@ def launch(request: Request, complaint: str, fresh=False):
     authorize(request)
     if len(complaint) < 3:
         raise HTTPException(422, "Enter a checkout complaint.")
-    if re.search(
-        r"@|\bsk-[\w-]+|\d{7,}|\b(password|secret|token)\b", complaint, re.IGNORECASE
-    ):
+    if PRIVATE.search(complaint):
         raise HTTPException(
             422, "Remove credentials and customer information before filing a case."
         )

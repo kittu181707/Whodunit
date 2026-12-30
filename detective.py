@@ -189,6 +189,18 @@ def investigate(case, good, current, planner, history, play, save, *, budget=12)
         return finish("inconclusive", "The latest checkout could not be verified.")
     if patrol:
         case["opened"] = True
+    previous = case.get("previous_incident")
+    if (
+        patrol
+        and previous
+        and previous["step"] == at
+        and previous["baseline"] == case.get("baseline")
+    ):
+        case.update(repeat_of=previous["id"], incident=previous["key"], opened=False)
+        return finish(
+            "inconclusive",
+            "The same checkout failure repeated on an unchanged snapshot. See the open incident. No new cause was assigned.",
+        )
     if not compatible(good, current) or not cards:
         return finish(
             "inconclusive",
@@ -306,7 +318,7 @@ def investigate(case, good, current, planner, history, play, save, *, budget=12)
     )
     if len(hits) == 2:
         explanation += (
-            " Both together also passed with other plugins fixed."
+            " Checkout also passed after undoing both changes together."
             if case["interaction_verified"]
             else " A two-plugin interaction remains unconfirmed."
         )

@@ -1,0 +1,226 @@
+[
+  {
+    "group": [],
+    "attempt": 1,
+    "result": {
+      "selection": {
+        "product": 10,
+        "name": "Lab notebook",
+        "shipping": false,
+        "coupon": null,
+        "checkout": "http://127.0.0.1:8080/?page_id=7",
+        "store": "Whodunit Lab"
+      },
+      "steps": [
+        "Add to cart",
+        "Guest details",
+        "Check cart total",
+        "Check total",
+        "Place order"
+      ],
+      "outcome": "pass",
+      "totals": {
+        "before": "$12.00",
+        "total": "$12.00",
+        "receipt": "$12.00"
+      },
+      "step": "Place order",
+      "total": "$12.00"
+    }
+  },
+  {
+    "group": [],
+    "attempt": 2,
+    "result": {
+      "selection": {
+        "product": 10,
+        "name": "Lab notebook",
+        "shipping": false,
+        "coupon": null,
+        "checkout": "http://127.0.0.1:8080/?page_id=7",
+        "store": "Whodunit Lab"
+      },
+      "steps": [
+        "Add to cart",
+        "Guest details",
+        "Check cart total",
+        "Check total",
+        "Place order"
+      ],
+      "outcome": "pass",
+      "totals": {
+        "before": "$12.00",
+        "total": "$12.00",
+        "receipt": "$12.00"
+      },
+      "step": "Place order",
+      "total": "$12.00"
+    }
+  },
+  {
+    "group": [
+      "mailchimp-for-wp.4.14.0.zip",
+      "faz-cookie-manager.1.27.0.zip"
+    ],
+    "attempt": 1,
+    "result": {
+      "selection": {
+        "product": 10,
+        "name": "Lab notebook",
+        "shipping": false,
+        "coupon": null,
+        "checkout": "http://127.0.0.1:8080/?page_id=7",
+        "store": "Whodunit Lab"
+      },
+      "steps": [],
+      "outcome": "fail",
+      "totals": {},
+      "step": "Add to cart"
+    }
+  },
+  {
+    "group": [
+      "mailchimp-for-wp.4.14.0.zip",
+      "faz-cookie-manager.1.27.0.zip"
+    ],
+    "attempt": 2,
+    "result": {
+      "selection": {
+        "product": 10,
+        "name": "Lab notebook",
+        "shipping": false,
+        "coupon": null,
+        "checkout": "http://127.0.0.1:8080/?page_id=7",
+        "store": "Whodunit Lab"
+      },
+      "steps": [],
+      "outcome": "fail",
+      "totals": {},
+      "step": "Add to cart"
+    }
+  },
+  {
+    "group": [
+      "mailchimp-for-wp.4.14.0.zip"
+    ],
+    "attempt": 1,
+    "result": {
+      "selection": {
+        "product": 10,
+        "name": "Lab notebook",
+        "shipping": false,
+        "coupon": null,
+        "checkout": "http://127.0.0.1:8080/?page_id=7",
+        "store": "Whodunit Lab"
+      },
+      "steps": [
+        "Add to cart",
+        "Guest details",
+        "Check cart total",
+        "Check total",
+        "Place order"
+      ],
+      "outcome": "pass",
+      "totals": {
+        "before": "$12.00",
+        "total": "$12.00",
+        "receipt": "$12.00"
+      },
+      "step": "Place order",
+      "total": "$12.00"
+    }
+  },
+  {
+    "group": [
+      "mailchimp-for-wp.4.14.0.zip"
+    ],
+    "attempt": 2,
+    "result": {
+      "selection": {
+        "product": 10,
+        "name": "Lab notebook",
+        "shipping": false,
+        "coupon": null,
+        "checkout": "http://127.0.0.1:8080/?page_id=7",
+        "store": "Whodunit Lab"
+      },
+      "steps": [
+        "Add to cart",
+        "Guest details",
+        "Check cart total",
+        "Check total",
+        "Place order"
+      ],
+      "outcome": "pass",
+      "totals": {
+        "before": "$12.00",
+        "total": "$12.00",
+        "receipt": "$12.00"
+      },
+      "step": "Place order",
+      "total": "$12.00"
+    }
+  },
+  {
+    "group": [
+      "faz-cookie-manager.1.27.0.zip"
+    ],
+    "attempt": 1,
+    "result": {
+      "selection": {
+        "product": 10,
+        "name": "Lab notebook",
+        "shipping": false,
+        "coupon": null,
+        "checkout": "http://127.0.0.1:8080/?page_id=7",
+        "store": "Whodunit Lab"
+      },
+      "steps": [
+        "Add to cart",
+        "Guest details",
+        "Check cart total",
+        "Check total",
+        "Place order"
+      ],
+      "outcome": "pass",
+      "totals": {
+        "before": "$12.00",
+        "total": "$12.00",
+        "receipt": "$12.00"
+      },
+      "step": "Place order",
+      "total": "$12.00"
+    }
+  },
+  {
+    "group": [
+      "faz-cookie-manager.1.27.0.zip"
+    ],
+    "attempt": 2,
+    "result": {
+      "selection": {
+        "product": 10,
+        "name": "Lab notebook",
+        "shipping": false,
+        "coupon": null,
+        "checkout": "http://127.0.0.1:8080/?page_id=7",
+        "store": "Whodunit Lab"
+      },
+      "steps": [
+        "Add to cart",
+        "Guest details",
+        "Check cart total",
+        "Check total",
+        "Place order"
+      ],
+      "outcome": "pass",
+      "totals": {
+        "before": "$12.00",
+        "total": "$12.00",
+        "receipt": "$12.00"
+      },
+      "step": "Place order",
+      "total": "$12.00"
+    }
+  }
+]

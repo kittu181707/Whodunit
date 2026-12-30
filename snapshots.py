@@ -96,7 +96,7 @@ def download(box, row, items, raw):
     if len(m["theme"]) != 1 or len(m["plugins"]) > 64:
         raise ValueError("Unsupported manifest")
     files = {}
-    for key in ("db.sql", "content.zip"):
+    for key in ("scenario.json" if m.get("scenario") else "db.sql", "content.zip"):
         meta = m["files"][key]
         size = int(meta["bytes"])
         if not 0 < size <= LIMIT or size != items[key]["size"]:
@@ -130,7 +130,9 @@ def read_pair(box, requested=None):
         if current is not None and folder not in checked:
             continue
         items = {i["name"]: i for i in box.items(folder) if i["type"] == "file"}
-        if not {"manifest.json", "db.sql", "content.zip"} <= items.keys():
+        if not {"manifest.json", "content.zip"} <= items.keys() or not (
+            {"db.sql", "scenario.json"} & items.keys()
+        ):
             if current is None and requested:
                 raise ValueError("Requested backup is incomplete")
             continue
@@ -181,7 +183,9 @@ def unpack(raw):
 class Snapshot:
     def __init__(self, name, folder, manifest, files):
         self.name, self.folder, self.m = name, folder, manifest
-        self.db = files["db.sql"]
+        self.db = None if manifest.get("scenario") else files["db.sql"]
+        if self.db is None:
+            self.scenario = json.loads(files["scenario.json"])
         self.members = unpack(files["content.zip"])
 
 
@@ -284,8 +288,13 @@ def bundle(snapshot, good, swap, kind, baseline=None, installed=None):
             z.writestr(key, b)
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        if snapshot.m.get("scenario"):
+            cfg["scenario"] = True
+            z.writestr("scenario.json", json.dumps(snapshot.scenario))
+            z.write(ROOT / "lab" / "scenario.php", "scenario.php")
+        else:
+            z.writestr("db.sql", snapshot.db)
         z.writestr("config.json", json.dumps(cfg))
-        z.writestr("db.sql", snapshot.db)
         z.writestr("files.zip", data.getvalue())
         for name in ["load.py", "verify.py", "measure.py", "catalog.php"]:
             z.write(ROOT / "lab" / name, name)

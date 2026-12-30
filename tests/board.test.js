@@ -229,3 +229,36 @@ test("verified receipt reports the checked version and preserved database", () =
   assert.match(page.board.innerHTML, /new-check/);
   assert.match(page.board.innerHTML, /folder\/676/);
 });
+
+test("replays cannot operate on a paired store", () => {
+  const c = sample();
+  c.scenario_origin = "https://shop.example";
+  const page = board(c);
+  assert.equal(page.backup.disabled, true);
+  assert.equal(page.open.disabled, true);
+  assert.match(page.board.innerHTML, /No repair access/);
+  assert.doesNotMatch(page.board.innerHTML, /owner console/);
+});
+test("approval only exposed for a migration-free validated change", () => {
+  const c = sample();
+  c.validated_alternatives = [
+    { slug: "any", from: "2", to: "1", trials: [5, 6] },
+  ];
+  c.cards = [
+    {
+      id: "P1",
+      slug: "any",
+      old: "1",
+      new: "2",
+      status: "guilty",
+      migration: false,
+    },
+  ];
+  assert.match(board(c).board.innerHTML, /Review in owner console/);
+  assert.doesNotMatch(
+    board(c, { readonly: true }).board.innerHTML,
+    /Review in owner console/,
+  );
+  c.cards[0].migration = null;
+  assert.doesNotMatch(board(c).board.innerHTML, /Review in owner console/);
+});

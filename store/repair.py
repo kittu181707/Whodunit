@@ -35,6 +35,12 @@ def persist(folder, data):
         out.flush()
         os.fsync(out.fileno())
     tmp.replace(folder / "state.json")
+    if os.name == "posix":
+        fd = os.open(folder, os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
 
 
 def fingerprint(root):
@@ -130,7 +136,8 @@ def change(folder, record, plugin, decision, live, exchange=swap):
         and fingerprint(standby) == plan["repair"],
         "Plugin files changed",
     )
-    approve(plan, decision, time.time(), live())
+    current = live()
+    approve(plan, decision, time.time(), current)
     record.update(phase="switching", approved_at=time.time(), approval=decision)
     persist(folder, record)
     exchange(plugin, standby)
@@ -240,6 +247,10 @@ def prepare(folder, box, token, slug):
         "reference": good.digest,
         "manifest": latest.digest,
         "baseline": digest(case["baseline"]),
+        "failure": next(r["step"] for r in case["runs"] if r["config"] == "Latest"),
+        "trials": [
+            r["n"] for r in case["runs"] if r["config"] == "Revert " + card["id"]
+        ],
     }
     folder.mkdir(mode=0o700)
     for name, data in files.items():
@@ -260,12 +271,48 @@ def dispatch(a):
         record = json.loads((folder / "state.json").read_text())
         plan = record["plan"]
         plugin = SITE / "wp-content/plugins" / plan["slug"]
+        if a.action == "record-recovery":
+            require(
+                record["phase"] == "original files restored", "No recovery to check"
+            )
+            box = Box()
+            result = report(box, a.value)
+            _, current = read_pair(box)
+            require(
+                result["stage"] == "Complete"
+                and result["requested"] == current.folder
+                and result["manifest_sha256"] == current.digest
+                and current.m["plugins"].get(plan["slug"]) == plan["from"]
+                and result["started"] > record["restored_at"],
+                "Not a fresh recovery check",
+            )
+            record.update(recovery_check=a.value, recovery_verdict=result["verdict"])
+            intact = (
+                live() == plan["state"]
+                and sha(current.db) == plan["state"]["database"]
+                and current.m["files"]["content.zip"]["sha256"]
+                == plan["state"]["content"]
+            )
+            record["phase"] = (
+                (
+                    "restored checkout passed"
+                    if passed(checkout_record(result))
+                    else "original files restored checkout unresolved"
+                )
+                if intact
+                else "manual intervention"
+            )
         if a.action == "reject":
             require(record["phase"] == "pending", "No pending decision")
+            require(a.value == digest(plan), "Reject the exact plan digest")
             record["phase"] = "rejected"
         if a.action == "approve":
             change(folder, record, plugin, a.value, live)
         if a.action in ("verify", "recover"):
+            require(
+                record["phase"] in ("switching", "awaiting check", "recovering"),
+                "No unfinished repair",
+            )
             ok = False
             if a.action == "verify":
                 try:
@@ -294,7 +341,23 @@ def dispatch(a):
                     record["post_check"] = a.value
                 except Exception as error:  # noqa: BLE001 - any verification failure requires recovery
                     record["verification_error"] = type(error).__name__
-            finish(folder, record, plugin, ok)
+            # A migration, concurrent order or third party edit invalidates automatic recovery.
+            if a.action == "recover":
+                require(
+                    record.get("approval") == a.value == digest(plan),
+                    "Mismatched recovery",
+                )
+            safety = live()
+            if any(
+                safety[k] != plan["state"][k]
+                for k in ("database", "schema", "wordpress", "php")
+            ):
+                record["phase"] = "manual intervention"
+            else:
+                import datetime as dt
+
+                record["restored_at"] = dt.datetime.now(dt.UTC).isoformat()
+                finish(folder, record, plugin, ok)
             record["database_unchanged"] = sha(dump()) == plan["state"]["database"]
             if not record["database_unchanged"]:
                 record["phase"] = "manual intervention"
@@ -315,7 +378,15 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument(
         "action",
-        choices=["prepare", "approve", "reject", "verify", "recover", "status"],
+        choices=[
+            "prepare",
+            "approve",
+            "reject",
+            "verify",
+            "recover",
+            "status",
+            "record-recovery",
+        ],
     )
     p.add_argument("case")
     p.add_argument("value", nargs="?", default="")

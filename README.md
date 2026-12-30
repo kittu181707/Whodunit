@@ -14,7 +14,7 @@ flowchart LR
   Lab -->|verifier observations and recordings| Agent
   Agent -->|evidence and history| Box
   Agent -->|limited planning choices| OpenRouter
-  Owner -->|reviewed plan via Fly CLI| Store
+  Owner -->|local console and Fly operator access| Store
 ```
 
 
@@ -23,6 +23,18 @@ flowchart LR
 A deliberate guest-coupon regression on the [WooCommerce storefront](docs/storefront.png) failed twice with the updated plugin. Reverting that plugin alone worked twice in the lab. After approval the operator exchanged the plugin directory on the demo shop. A fresh snapshot passed all four lab checkouts and its full database digest matched. See [the operator guide](ENGINEERING.md#repair-boundary) before preparing a demo repair.
 
 ![Whodunit case with six experiments, replay and verified repair](docs/repair.png)
+
+A separate [published checkout conflict](https://wordpress.org/support/topic/v1-27-0-issue-with-woocommerce-checkout/) reproduced in the isolated Fly lab. Two independently published plugins blocked guest checkout together. Both control runs and both attempts with each plugin alone passed. See the [eight observations](docs/extension-replay/report.json), [checkout screenshot](docs/extension-replay/checkout.png) and [assessment method](ENGINEERING.md#published-plugin-conflict).
+
+## Use Whodunit
+
+- **Paired shop** — Check a fresh backup, file a complaint or ask a follow-up. On the private board, a case remembers up to 24 question and answer pairs. Browser alerts are optional and need the board open.
+- **Repair review** — Run `python -m ops.console --org "$ORG"` locally on a trusted Fly operator's workstation. Review the evidence, exact versions and plan fingerprint before any decision. The model has no maintenance access.
+- **Another site** — A public URL provides a page check. The [WordPress exporter](wordpress/whodunit/whodunit.php) supports a limited, manual catalog replay using reviewed software packages. The exporter cannot access or repair another site from its URL.
+
+See the [operator guide](docs/operator.md) for access requirements, recovery, onboarding, limits and reproducible live checks.
+
+![Private checkout status and case discussion](docs/companion.png)
 
 ## What runs where
 
@@ -58,12 +70,18 @@ To add a planner, use [Fly Custom API](https://docs.fly.io/sprites/api/2026-12-0
 
 ## Run locally for development
 
-Use Python 3.12. Install the agent dependencies for the FastAPI and website tests. Node.js runs the board tests. Synthetic tests cover every single update and pair among three and four candidates. They do not constitute a live conflict.
+Use Python 3.12. Use an isolated environment with the development dependencies for API and browser tests. Node.js runs the board tests. Synthetic tests cover every single update and pair among three and four candidates. They do not constitute a live conflict.
 
 ```sh
-python -m pip install -r requirements.txt
+python -m pip install -r requirements-dev.txt
 python -m unittest discover -s tests -b
 node --test tests/board.test.js
+ruff check .
+ruff format --check .
+python -m ops.assess_replay docs/extension-replay/report.json
+# Optional Chromium decision flow with a local test operator
+python -m playwright install chromium
+PYTHONPATH=. python tests/browser_owner.py
 WHODUNIT_REVIEW=/absolute/path/to/cases python -m uvicorn server:app --host 127.0.0.1
 ```
 
@@ -155,4 +173,4 @@ Each patrol captures a new snapshot and checks its receipt. Use `flyctl sprites 
 
 This is a private, single-store hackathon demo. It tests one item and at most one coupon. It supports simple products and fully specified variations, English WooCommerce block checkout, plain permalinks, a fictional US guest and cash on delivery. A shipping zone must cover the test address for physical products. A coupon must be usable by the guest and reduce the cart price. Email-restricted codes are skipped. A failure to establish a repeatable control prevents attribution. Mail is blocked. No real customers, banking credentials, arbitrary sites or multisite are supported. Added plugins and changed versions are candidates. A same-version file change is outside detection coverage. The demo inventory expects the standard wp_options table, one versioned plugin per folder and a versioned theme. Missing or changed schema signals are warnings. Deferred or data-only migrations may be missed, so never treat a successful lab reversion as approval for a production downgrade. The SQL dump and PHP execute inside the disposable lab. Checksums catch transfer errors but do not authenticate a malicious backup. Keep the Box account and both trusted Sprites private.
 
-The demo setup in `store/` and `phase0/` creates sample products for provisioning. Investigations do not read the provisioning fixture. In the live check, the same latest database passed twice under the earlier plugins and twice under the updated plugins. Those original updates caused no observed failure. Independent live synthetic regressions and their limitations are recorded in the engineering report.
+The demo setup in `store/` and `phase0/` creates sample products for provisioning. Investigations do not read the provisioning fixture. In the live check, the same latest database passed twice under the earlier plugins and twice under the updated plugins. Those original updates caused no observed failure. The published plugin interaction, deliberately induced regressions and their limitations are recorded in the engineering report.

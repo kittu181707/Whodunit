@@ -48,15 +48,36 @@ def main():
                 shutil.rmtree(path)
             else:
                 path.unlink()
+    theme_dir = SITE / "wp-content/themes" / next(iter(cfg["theme"]))
+    if (
+        theme_dir.exists()
+        and theme_dir.relative_to(SITE).as_posix() not in cfg["reuse"]
+    ):
+        if theme_dir.is_symlink():
+            raise ValueError("Unexpected theme link")
+        shutil.rmtree(theme_dir)
     with zipfile.ZipFile(HERE / "files.zip") as z:
         z.extractall(SITE)
-    run(
-        "mariadb",
-        "--binary-mode",
-        "--local-infile=0",
-        "whodunit",
-        stdin=(HERE / "db.sql").open("rb"),
-    )
+    if cfg.get("scenario"):
+        scenario = json.loads((HERE / "scenario.json").read_text())
+        theme = next(iter(cfg["theme"]))
+        wp("option", "update", "stylesheet", theme)
+        wp("option", "update", "template", theme)
+        wp(
+            "option",
+            "update",
+            "active_plugins",
+            json.dumps(scenario["active"]),
+            "--format=json",
+        )
+    else:
+        run(
+            "mariadb",
+            "--binary-mode",
+            "--local-infile=0",
+            "whodunit",
+            stdin=(HERE / "db.sql").open("rb"),
+        )
     if cfg.get("removed"):
         # Filter the restored option directly. Never call a plugin's uninstall hook.
         active = json.loads(wp("option", "get", "active_plugins", "--format=json"))
@@ -87,6 +108,8 @@ def main():
     theme = wp("option", "get", "stylesheet")
     if {theme: wp("theme", "get", theme, "--field=version")} != cfg["theme"]:
         raise ValueError("Theme version mismatch")
+    if cfg.get("scenario"):
+        run("wp", "eval-file", str(HERE / "scenario.php"))
     (HERE / "started").touch()
     print("ready")
 

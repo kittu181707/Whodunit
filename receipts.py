@@ -14,6 +14,8 @@ def fetch(box, case):
     rows = {r["name"]: r for r in box.items(folder)}
     for phase in [
         "manual intervention",
+        "restored checkout passed",
+        "original files restored checkout unresolved",
         "original files restored",
         "verified",
         "rejected",
@@ -44,6 +46,7 @@ def fetch(box, case):
             "to": plan["to"],
             "folder": folder,
             "check": record.get("post_check"),
+            "recovery_check": record.get("recovery_check"),
             "database_unchanged": record.get("database_unchanged"),
         }
     raise ValueError("No matching receipt")

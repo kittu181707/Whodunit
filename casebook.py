@@ -94,15 +94,61 @@ def exclusive():
         yield
 
 
+def identify(good, current):
+    return sha(
+        json.dumps(
+            [
+                current.m["files"],
+                current.m["plugins"],
+                current.m["active"],
+                current.m["theme"],
+                current.m["php"],
+                current.m["wordpress"],
+                getattr(good, "digest", None),
+            ],
+            sort_keys=True,
+        ).encode()
+    )
+
+
+def previous_incident(root, case):
+    for path in sorted(root.glob("*/report.json"), reverse=True):
+        if path.parent.name >= case["id"]:
+            continue
+        prior = json.loads(path.read_text(encoding="utf-8"))
+        if (
+            prior.get("stage") != "Complete"
+            or prior.get("state_key") != case["state_key"]
+        ):
+            break
+        if (path.parent / "repair.json").exists():
+            break
+        failures = [
+            r
+            for r in prior["runs"]
+            if r["config"] == "Latest" and r["outcome"] == "fail"
+        ]
+        if len(failures) == 2 and prior.get("incident"):
+            return {
+                "id": prior.get("repeat_of", prior["id"]),
+                "step": failures[0]["step"],
+                "key": prior["incident"],
+                "baseline": prior.get("baseline"),
+            }
+        break
+    return None
+
+
 def group_alert(case, root):
     if case["source"] != "nightly":
         return
-    if case.get("verdict") == "healthy":
+    if case.get("verdict") == "healthy" or case.get("repeat_of"):
         return
     case["opened"] = True
     key = sha(
         json.dumps(
             [
+                case.get("state_key"),
                 case.get("verdict"),
                 case.get("detail"),
                 [
@@ -126,10 +172,15 @@ def group_alert(case, root):
         break
 
 
-def execute(text, nightly=False, started=None, *, fresh=False):
+def execute(text, nightly=False, started=None, *, fresh=False, scenario=None):
     reason = preflight(text) if not (fresh or nightly) else None
     if reason:
         raise ValueError(reason)
+    origin = None
+    if scenario:
+        from onboarding import validate
+
+        origin = validate(scenario[0], scenario[2])
     with exclusive():
         t = stamp()
         token = t.strftime("%Y%m%dT%H%M%SZ-") + secrets.token_hex(2)
@@ -150,6 +201,13 @@ def execute(text, nightly=False, started=None, *, fresh=False):
             "verdict": None,
         }
 
+        if origin:
+            case.update(
+                scenario_origin=origin,
+                source="scenario",
+                stage="Preparing an isolated checkout scenario",
+            )
+
         def save():
             case["updated"] = stamp().isoformat()
             write(folder / "report.json", case)
@@ -163,7 +221,13 @@ def execute(text, nightly=False, started=None, *, fresh=False):
 
         try:
             clock = time.monotonic()
-            receipt = capture()
+            if scenario:
+                from onboarding import Workspace, upload
+
+                box = Workspace(origin)
+                receipt = upload(box, scenario[0], scenario[1])
+            else:
+                receipt = capture()
             case["capture_s"] = round(time.monotonic() - clock, 2)
             if receipt:
                 case.update(
@@ -171,9 +235,13 @@ def execute(text, nightly=False, started=None, *, fresh=False):
                 )
                 save()
             read_start = time.monotonic()
-            box = Box()
+            if not scenario:
+                box = Box()
             good, current = read_pair(box, requested=receipt)
             case["retrieval_s"] = round(time.monotonic() - read_start, 2)
+            case["state_key"] = identify(good, current)
+            if nightly:
+                case["previous_incident"] = previous_incident(HOME, case)
             planner = Planner()
             investigate(case, good, current, planner, past(box), play, save)
             group_alert(case, HOME)
@@ -183,6 +251,7 @@ def execute(text, nightly=False, started=None, *, fresh=False):
                 if r["outcome"] == "running":
                     r["outcome"] = "error"
             case.update(
+                opened=True,
                 verdict="inconclusive",
                 stage="Interrupted",
                 detail=(
@@ -230,7 +299,14 @@ if __name__ == "__main__":
             report = json.loads(path.read_text())
             if report["stage"] != "Archive pending":
                 p.error("Only pending reports can be retried")
-            archive(Box(), report, path.parent, lambda: write(path, report))
+            from onboarding import Workspace
+
+            target_box = (
+                Workspace(report["scenario_origin"])
+                if report.get("scenario_origin")
+                else Box()
+            )
+            archive(target_box, report, path.parent, lambda: write(path, report))
     elif args.backup:
         execute("Back up and check now", fresh=True)
     else:

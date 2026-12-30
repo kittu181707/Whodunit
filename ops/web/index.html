@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Whodunit · Owner controls</title>
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <link rel="stylesheet" href="/assets/owner.css" />
+    <script defer src="/assets/owner.js"></script>
+  </head>
+  <body>
+    <main>
+      <header>Whodunit <span>Owner controls</span></header>
+      <section>
+        <small id="org"></small>
+        <h1>Review a repair</h1>
+        <p>
+          Only the store operator can decide. Review the case evidence before
+          replacing any files.
+        </p>
+        <div class="fields">
+          <label>Case ID<input id="case" autocomplete="off" /></label
+          ><label>Plugin directory<input id="slug" autocomplete="off" /></label>
+        </div>
+        <div class="buttons">
+          <button id="prepare">Prepare proposal</button
+          ><button class="light" id="status">Read store journal</button>
+        </div>
+        <p id="step" role="status"></p>
+        <article hidden id="record">
+          <small id="phase"></small>
+          <h2 id="change"></h2>
+          <p id="proof"></p>
+          <p id="health"></p>
+          <details>
+            <summary>Plan fingerprint</summary>
+            <code id="digest"></code>
+          </details>
+          <div id="decision" hidden>
+            <p>
+              One directory will be exchanged. The database stays in place.
+              Unobserved migrations can still cause data loss. A failed
+              verification may require intervention.
+            </p>
+            <label
+              ><input id="confirm" type="checkbox" /> I reviewed this exact
+              change and confirmed maintenance mode, paused writers and
+              compatibility.</label
+            >
+            <div class="buttons">
+              <button id="approve">Approve and verify</button
+              ><button class="light" id="reject">Reject</button
+              ><button id="recover" hidden>Recover original files</button>
+            </div>
+          </div>
+        </article>
+      </section>
+    </main>
+  </body>
+</html>
