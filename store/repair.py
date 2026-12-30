@@ -13,8 +13,9 @@ import time
 
 from gateway import Box, sha
 from lab.trees import tree_digest
-from snapshots import checkout_record, passed, read_pair
+from snapshots import checkout_record, compatible, diff, passed, read_pair
 from store.backup import SITE, archive, dump, run, schema, settings
+from store.maintenance import demo_only, freeze, order_proof, software
 
 ROOT = SITE.parent / "repairs"
 
@@ -82,6 +83,9 @@ def qualify(case, slug):
         and case["stage"] == "Complete"
         and case["verdict"] == "solved"
         and not case.get("synthetic")
+        and not case.get("scenario_origin")
+        and not case.get("published_reproduction")
+        and not case.get("partial_search")
         and case.get("interaction_verified") is not False,
         "No verified repair",
     )
@@ -90,7 +94,7 @@ def qualify(case, slug):
         c for c in case["cards"] if c["slug"] == slug and c["status"] == "guilty"
     ]
     require(
-        card["old"] and card["migration"] is False,
+        card["old"] and card["old"] != card.get("new") and card["migration"] is False,
         "Removal or unknown migration requires manual review",
     )
     rows = case["runs"]
@@ -145,7 +149,7 @@ def change(folder, record, plugin, decision, live, exchange=swap):
     persist(folder, record)
 
 
-def finish(folder, record, plugin, verified, exchange=swap):
+def finish(folder, record, plugin, verified, exchange=swap, *, publish=True):
     require(
         record["phase"] in ("switching", "awaiting check", "recovering"),
         "Nothing to recover",
@@ -179,13 +183,17 @@ def finish(folder, record, plugin, verified, exchange=swap):
         record["phase"] = "manual intervention"
         raise
     finally:
-        persist(folder, record)
+        if publish:
+            persist(folder, record)
 
 
 def live():
+    raw = archive(settings(run)[0])
     return {
+        "orders": order_proof(),
+        "software": software(raw),
         "database": sha(dump()),
-        "content": sha(archive(settings(run)[0])),
+        "content": sha(raw),
         "schema": schema(),
         "php": run("php", "-r", "echo PHP_VERSION;").decode(),
         "wordpress": run("wp", "core", "version").decode().strip(),
@@ -219,10 +227,27 @@ def prepare(folder, box, token, slug):
         == {"from": card["old"], "to": card["new"], "migration": False},
         "Migration not excluded",
     )
+    require(
+        compatible(good, latest) and slug in latest.m["active"],
+        "Incompatible software or inactive target",
+    )
+    observed = diff(good, latest)
+    require(
+        len(observed) == 1
+        and observed[0]["slug"] == slug
+        and observed[0]["change"] == "updated"
+        and observed[0]["old"] == card["old"]
+        and observed[0]["new"] == card["new"]
+        and observed[0]["migration"] is False
+        and len(case["cards"]) == 1,
+        "Automatic exchange requires one reviewed version change",
+    )
     state = live()
     require(
         state
         == {
+            "orders": state["orders"],
+            "software": tree_digest(sorted(latest.members.items())),
             "database": sha(latest.db),
             "content": latest.m["files"]["content.zip"]["sha256"],
             **{k: latest.m[k] for k in ("php", "wordpress", "schema")},
@@ -233,6 +258,9 @@ def prepare(folder, box, token, slug):
     files = package(good, slug)
     after = tree_digest(sorted(files.items()))
     require(before != after, "No content change")
+    prefix = f"wp-content/plugins/{slug}/"
+    merged = {k: v for k, v in latest.members.items() if not k.startswith(prefix)}
+    merged.update({prefix + k: v for k, v in files.items()})
     t = int(time.time())
     plan = {
         "case": token,
@@ -241,6 +269,7 @@ def prepare(folder, box, token, slug):
         "to": card["old"],
         "broken": before,
         "repair": after,
+        "repaired_software": tree_digest(sorted(merged.items())),
         "created": t,
         "expires": t + 1800,
         "state": state,
@@ -262,9 +291,67 @@ def prepare(folder, box, token, slug):
     return record
 
 
+def ensure_safe(record, plugin, state):
+    plan = record["plan"]
+    require(record.get("approval") == digest(plan), "Missing exact approval")
+    expected = plan["state"]
+    before = all(
+        state[k] == expected[k]
+        for k in ("database", "schema", "wordpress", "php", "orders")
+    )
+    pair = fingerprint(plugin)
+    expected_tree = {
+        plan["broken"]: expected["software"],
+        plan["repair"]: plan["repaired_software"],
+    }.get(pair)
+    require(
+        before and expected_tree and state["software"] == expected_tree,
+        "Database, runtime, or plugin set drift",
+    )
+
+
+def guarded_finish(folder, record, plugin, ok):
+    import datetime as dt
+
+    try:
+        with freeze() as held:
+            ensure_safe(record, plugin, live())
+            held()
+            record["restored_at"] = dt.datetime.now(dt.UTC).isoformat()
+            finish(folder, record, plugin, ok, publish=False)
+            after = live()
+            ensure_safe(record, plugin, after)
+            held()
+            record["database_unchanged"] = True
+            record["preserved_orders"] = after["orders"]["count"]
+    except Exception:
+        record["phase"] = "manual intervention"
+        record.pop("database_unchanged", None)
+        record.pop("preserved_orders", None)
+        raise
+    finally:
+        persist(folder, record)
+
+
 def dispatch(a):
+    demo_only()
     require(re.fullmatch(r"\d{8}T\d{6}Z-[a-f0-9]{4}", a.case), "Invalid case")
     folder = ROOT / a.case
+    if a.action in {"prepare", "approve"}:
+        for existing in ROOT.glob("*/state.json"):
+            if existing.parent != folder:
+                phase = json.loads(existing.read_text())["phase"]
+                require(
+                    phase
+                    not in {
+                        "switching",
+                        "awaiting check",
+                        "recovering",
+                        "manual intervention",
+                        "original files restored",
+                    },
+                    "Resolve the earlier operation first",
+                )
     if a.action == "prepare":
         record = prepare(folder, Box(), a.case, a.value)
     else:
@@ -293,6 +380,9 @@ def dispatch(a):
                 and current.m["files"]["content.zip"]["sha256"]
                 == plan["state"]["content"]
             )
+            if not intact:
+                record.pop("database_unchanged", None)
+                record.pop("preserved_orders", None)
             record["phase"] = (
                 (
                     "restored checkout passed"
@@ -307,7 +397,30 @@ def dispatch(a):
             require(a.value == digest(plan), "Reject the exact plan digest")
             record["phase"] = "rejected"
         if a.action == "approve":
-            change(folder, record, plugin, a.value, live)
+            require("repaired_software" in plan, "Prepare a new reviewed proposal")
+            require(a.value == digest(plan), "Mismatched approval")
+            reference, latest = read_pair(Box())
+            require(
+                reference
+                and reference.digest == plan["reference"]
+                and latest.digest == plan["manifest"],
+                "Backups changed since review",
+            )
+            try:
+                with freeze() as held:
+
+                    def locked_state():
+                        state = live()
+                        held()
+                        return state
+
+                    change(folder, record, plugin, a.value, locked_state)
+                    ensure_safe(record, plugin, live())
+            except Exception:
+                if record["phase"] in ("switching", "awaiting check"):
+                    record["phase"] = "manual intervention"
+                    persist(folder, record)
+                raise
         if a.action in ("verify", "recover"):
             require(
                 record["phase"] in ("switching", "awaiting check", "recovering"),
@@ -339,28 +452,17 @@ def dispatch(a):
                         )
                     )
                     record["post_check"] = a.value
-                except Exception as error:  # noqa: BLE001 - any verification failure requires recovery
+                except Exception as error:
                     record["verification_error"] = type(error).__name__
+                    persist(folder, record)
+                    raise
             # A migration, concurrent order or third party edit invalidates automatic recovery.
             if a.action == "recover":
                 require(
                     record.get("approval") == a.value == digest(plan),
                     "Mismatched recovery",
                 )
-            safety = live()
-            if any(
-                safety[k] != plan["state"][k]
-                for k in ("database", "schema", "wordpress", "php")
-            ):
-                record["phase"] = "manual intervention"
-            else:
-                import datetime as dt
-
-                record["restored_at"] = dt.datetime.now(dt.UTC).isoformat()
-                finish(folder, record, plugin, ok)
-            record["database_unchanged"] = sha(dump()) == plan["state"]["database"]
-            if not record["database_unchanged"]:
-                record["phase"] = "manual intervention"
+            guarded_finish(folder, record, plugin, ok)
         persist(folder, record)
     print(json.dumps(record), flush=True)
     print("Plan", digest(record["plan"]), flush=True)

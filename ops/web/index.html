@@ -15,20 +15,33 @@
       ><span>Owner controls</span>
     </header>
     <main>
+      <section hidden id="workspace">
+        <div class="heading">
+          <h1>Store care</h1>
+          <button id="refresh">Refresh</button>
+        </div>
+        <p id="summary">Connecting to the private agent…</p>
+        <div id="proposals"></div>
+        <p id="recent" role="status"></p>
+      </section>
       <section>
         <small id="org"></small>
-        <h1>Review a repair</h1>
+        <h1 id="review">Review a repair</h1>
         <p>
-          Only the store operator can decide. Review the case evidence before
-          replacing any files.
+          Review the checkout evidence before replacing any files. Only the
+          authorized demo owner can approve this change.
         </p>
-        <div class="fields">
-          <label>Case ID<input id="case" autocomplete="off" /></label
-          ><label>Plugin directory<input id="slug" autocomplete="off" /></label>
-        </div>
-        <div class="buttons">
-          <button class="dark" id="prepare">Prepare proposal</button
-          ><button class="light" id="status">Read store journal</button>
+        <div id="manual">
+          <div class="fields">
+            <label>Case ID<input id="case" autocomplete="off" /></label
+            ><label
+              >Plugin directory<input id="slug" autocomplete="off"
+            /></label>
+          </div>
+          <div class="buttons">
+            <button class="dark" id="prepare">Prepare proposal</button
+            ><button class="light" id="status">Read store journal</button>
+          </div>
         </div>
         <p id="step" role="status"></p>
         <article hidden id="record">
@@ -58,6 +71,19 @@
             </div>
           </div>
         </article>
+      </section>
+      <section id="delivery" hidden>
+        <div class="heading">
+          <h2>Desktop alerts</h2>
+          <button id="preference">Enable</button>
+        </div>
+        <p>
+          Check every five minutes while this owner app runs, even after closing
+          the browser. Checks use Fly credits. Confirmed means Windows reported
+          displaying an alert.
+        </p>
+        <div id="outbox"></div>
+        <div class="buttons"><button id="quit">Quit owner app</button></div>
       </section>
     </main>
   </body>

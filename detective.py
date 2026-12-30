@@ -4,7 +4,6 @@ from lab.measure import NO_PRODUCT
 from scope import preflight
 from snapshots import compatible, diff, unsupported_changes
 
-
 MAX_ATTEMPTS = 36
 
 

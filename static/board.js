@@ -53,7 +53,7 @@ function plugin(c, closed) {
         ? "Lab fix verified"
         : c.status;
   return `<article class="plugin"><div class="row"><h3>${esc(c.slug.split("-").map(title).join(" "))}</h3><span class="stamp ${esc(c.status)}">${esc(status)}</span></div>
-<p>${esc(c.id)} · ${c.change === "added" ? "Added" : esc(c.old) + " →"} ${esc(c.new)}</p>
+<p>${esc(c.id)} · ${c.change === "added" ? "Added" : c.change === "content" ? "File changes at" : esc(c.old) + " →"} ${esc(c.new)}</p>
 ${c.migration === false ? "" : '<p class="fail">' + (c.migration ? "Database migrated" : "Migration unknown") + " · Review before reverting</p>"}
 ${c.prior ? "<p>Named in a past case</p>" : ""}</article>`;
 }
@@ -165,8 +165,9 @@ function report(c) {
   const closed = Boolean(c.verdict);
   const heading = closed
     ? {
-        solved:
-          c.interaction_verified === false
+        solved: c.partial_search
+          ? "Lab fix verified"
+          : c.interaction_verified === false
             ? "Two lab fixes found"
             : "Cause isolated",
         healthy: "Checkout passed",
@@ -284,11 +285,16 @@ function remedies(c) {
           "</p>" +
           (c.stage === "Complete" &&
           !state.readonly &&
+          !c.synthetic &&
+          !c.published_reproduction &&
           (!c.repair ||
             ["pending", "switching", "awaiting check", "recovering"].includes(
               c.repair.phase,
             )) &&
           c.interaction_verified !== false &&
+          !c.partial_search &&
+          c.cards.length === 1 &&
+          a.from !== a.to &&
           c.cards.some(
             (k) => k.slug === a.slug && k.migration === false && k.old,
           )
@@ -296,7 +302,7 @@ function remedies(c) {
               encodeURIComponent(c.id) +
               "/" +
               encodeURIComponent(a.slug) +
-              '">Review in owner console ↗</a></div><p>Requires the owner console running on this computer.</p>'
+              '">Review in owner console ↗</a></div><p>Double-click Whodunit Owner on your demo computer first. Review the exact proposal before approving.</p>'
             : ""),
       )
       .join("") +
@@ -306,6 +312,10 @@ function remedies(c) {
         (c.repair.database_unchanged === true
           ? "<p>Full database matched the pre-repair snapshot.</p>"
           : "") +
+        (c.repair.database_unchanged === true &&
+        Number.isInteger(c.repair.preserved_orders)
+          ? "<p>" + c.repair.preserved_orders + " orders matched.</p>"
+          : "") +
         (c.repair.recovery_check
           ? "<p>Recovery check · " + esc(c.repair.recovery_check) + "</p>"
           : "") +
@@ -313,7 +323,7 @@ function remedies(c) {
           ? "<p>Post-check · " + esc(c.repair.check) + "</p>"
           : "") +
         "</details>"
-      : "<p>File replacement requires a separate owner decision in the store operator console. Plugin removals require manual review.</p>") +
+      : "<p>Only the demo owner can authorize an eligible update. Additions, same-version edits, and uncertain migrations require manual review.</p>") +
     "</div>"
   );
 }
@@ -692,6 +702,7 @@ function render() {
   $("patrol").title = p
     ? "Night patrol · " + (p.verdict || "running")
     : "No patrol yet";
+  $("limit").textContent = state.attempt_budget || 12;
   navigation(list);
   const key = JSON.stringify([current, selected, state.readonly]);
   if (rendered !== key) {
@@ -803,6 +814,43 @@ $("assistant").onclick = () => {
   $("query").focus();
 };
 $("settings").onclick = () => $("connection").showModal();
+$("preview").onchange = async () => {
+  const file = $("preview").files[0];
+  const label = $("preview-status");
+  if (!file) return;
+  try {
+    if (file.size > 128000) throw Error();
+    const data = JSON.parse(await file.text());
+    const age = Date.now() - Date.parse(data.timestamp);
+    if (
+      data.format !== 2 ||
+      !data.software ||
+      !Number.isFinite(age) ||
+      age < -60000 ||
+      !Array.isArray(data.products) ||
+      !Array.isArray(data.offers) ||
+      new URL(data.origin).protocol !== "https:"
+    )
+      throw Error();
+    label.textContent =
+      age > 3600000
+        ? "This file expired. Download a fresh export."
+        : new URL(data.origin).hostname +
+          " · " +
+          data.products.length +
+          (data.products.length === 1 ? " product · " : " products · ") +
+          data.offers.length +
+          (data.offers.length === 1 ? " offer · " : " offers · ") +
+          Object.keys(data.software).length +
+          " software fingerprints. " +
+          (data.products.length
+            ? "Confirm the store name before sharing. The importer will check each archive."
+            : "No usable item. Add a visible, in-stock virtual product before exporting.");
+  } catch {
+    label.textContent =
+      "Choose an unmodified export from the latest WordPress exporter.";
+  }
+};
 $("bell").onclick = () => $("notifications").showModal();
 function menu(open) {
   $("sidebar").classList.toggle("visible", open);

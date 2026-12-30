@@ -50,6 +50,7 @@ def fetch(box, case):
             "check": record.get("post_check"),
             "recovery_check": record.get("recovery_check"),
             "database_unchanged": record.get("database_unchanged"),
+            "preserved_orders": record.get("preserved_orders"),
         }
     raise ValueError("No matching receipt")
 

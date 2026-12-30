@@ -2,9 +2,27 @@
 /**
  * Plugin Name: Whodunit Checkout Export
  * Description: Export a checkout scenario for a private, isolated Whodunit lab.
- * Version: 1.0.0
+ * Version: 1.1.0
  */
 defined('ABSPATH') || exit;
+
+function whodunit_tree($path) {
+    if (is_link($path) || !is_dir($path)) throw new RuntimeException('Review the software directories.');
+    $files = [];
+    $walk = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($path, FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::SELF_FIRST);
+    foreach ($walk as $f) {
+        if ($f->isLink()) throw new RuntimeException('Linked software needs manual review.');
+        if (!$f->isFile()) continue;
+        $name = str_replace(DIRECTORY_SEPARATOR,'/',substr($f->getPathname(),strlen($path)+1));
+        $hash = hash_file('sha256',$f->getPathname(),true);
+        if (!$hash) throw new RuntimeException('Unable to read the installed software.');
+        $files[$name] = $hash;
+    }
+    ksort($files, SORT_STRING);
+    $h = hash_init('sha256');
+    foreach ($files as $name=>$hash) hash_update($h,$name."\0".$hash);
+    return hash_final($h);
+}
 
 function whodunit_scenario() {
     if (!function_exists('wc_get_products') || is_multisite() || is_child_theme()) {
@@ -49,7 +67,10 @@ function whodunit_scenario() {
             if (count($offers) >= 10) break;
         }
     }
-    return ['format'=>1,'origin'=>home_url('/'),'name'=>wp_strip_all_tags(get_bloginfo('name')),
+    $proof = [];
+    foreach (array_keys($plugins) as $slug) $proof['plugins/'.$slug] = whodunit_tree(WP_PLUGIN_DIR.'/'.$slug);
+    $proof['themes/'.get_stylesheet()] = whodunit_tree(get_stylesheet_directory());
+    return ['format'=>2,'software'=>$proof,'origin'=>home_url('/'),'name'=>wp_strip_all_tags(get_bloginfo('name')),
         'timestamp'=>gmdate('c'),'wordpress'=>get_bloginfo('version'),'php'=>PHP_VERSION,
         'theme'=>[get_stylesheet()=>wp_get_theme()->get('Version')],'plugins'=>$plugins,
         'active'=>array_values(array_intersect(get_option('active_plugins',[]),$active)),
@@ -59,17 +80,24 @@ function whodunit_scenario() {
 add_action('admin_menu',static function(){
     add_management_page('Whodunit','Whodunit','manage_options','whodunit-export',static function(){
         if (!current_user_can('manage_options') || !current_user_can('manage_woocommerce')) wp_die('Administrator access required.');
-        ?><div class="wrap"><h1>Whodunit checkout export</h1>
-        <p>Download a private test scenario for your own store. Includes site URL, software versions, active plugins, up to 20 public virtual items, prices and 10 general discount rules.</p>
-        <p>Review this file before sharing it with your operator. Customer records, order tables, credentials and coupon codes are excluded. Actual plugin settings and live payments are outside this replay.</p>
+        ?><div class="wrap"><h1>Test a copy of checkout</h1>
+        <p>Use this tool on a staging shop you manage. Your live checkout stays unchanged.</p>
+        <ol>
+        <li><strong>Review what leaves this site.</strong> The file lists your homepage, store name, active software and file fingerprints, up to 20 public virtual products and 10 general coupon rules.</li>
+        <li><strong>Download the file.</strong> It does not include orders, customers, account passwords, payment settings, plugin code or original coupon codes.</li>
+        <li><strong>Open Whodunit → Store connection.</strong> Preview the file locally. Share it privately with your operator within one hour, together with the reviewed matching software archives.</li>
+        </ol>
+        <p>This tests a limited catalog on an isolated installation. It cannot authorize repairs or verify your actual orders.</p>
         <form action="<?php echo esc_url(admin_url('admin-post.php')); ?>" method="post">
         <?php wp_nonce_field('whodunit-export'); ?><input name="action" type="hidden" value="whodunit_export">
+        <p><label><input type="checkbox" required name="authorized" value="yes"> I manage this staging store and authorize a private checkout export.</label></p>
         <?php submit_button('Download checkout scenario'); ?></form></div><?php
     });
 });
 add_action('admin_post_whodunit_export',static function(){
     if ($_SERVER['REQUEST_METHOD'] !== 'POST' || !current_user_can('manage_options') || !current_user_can('manage_woocommerce')) wp_die('Access denied.', '', ['response'=>403]);
     check_admin_referer('whodunit-export');
+    if (($_POST['authorized'] ?? '') !== 'yes') wp_die('Authorize this export first.', '', ['response'=>403]);
     try { $scenario=whodunit_scenario(); }
     catch (RuntimeException $e) { wp_die(esc_html($e->getMessage())); }
     nocache_headers();

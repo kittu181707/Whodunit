@@ -57,6 +57,26 @@ class Onboarding(unittest.TestCase):
             with zipfile.ZipFile(folder / f"{slug}.{version}.zip", "w") as z:
                 z.writestr(slug + "/" + entry, "sample")
 
+    def test_installed_software_must_match_reviewed_archives(self):
+        from lab.trees import tree_digest
+
+        s = self.scenario | {
+            "format": 2,
+            "software": {
+                "plugins/checkout": tree_digest([("main.php", b"sample")]),
+                "themes/test": tree_digest([("style.css", b"sample")]),
+            },
+        }
+        self.assertEqual(validate(s, self.origin), self.origin)
+        self.assertTrue(package(s, self.root))
+        with zipfile.ZipFile(self.root / "plugins/checkout.1.zip", "w") as z:
+            z.writestr("checkout/main.php", "different")
+        with self.assertRaisesRegex(ValueError, "does not match"):
+            package(s, self.root)
+        s["software"].pop("plugins/checkout")
+        with self.assertRaisesRegex(ValueError, "fingerprints"):
+            validate(s, self.origin)
+
     def test_operator_preflight_rejects_secrets(self):
         path = self.root / "export.json"
         path.write_text(json.dumps(self.scenario))

@@ -139,25 +139,50 @@
       <h2>Checkout alerts</h2>
       <p id="notice"></p>
       <button id="alerts" hidden>Enable browser alerts</button>
+      <p>
+        For alerts with the dashboard closed, open Whodunit Owner on your
+        Windows computer and enable Desktop alerts.
+      </p>
     </dialog>
     <dialog id="connection">
       <button class="x" aria-label="Close">×</button>
       <h2>Store connection</h2>
       <p id="connected"></p>
+      <dl class="access">
+        <dt>Public URL</dt>
+        <dd>One availability check. No admin access.</dd>
+        <dt>Imported scenario</dt>
+        <dd>
+          Limited catalog and general offers. No orders, live plugin settings or
+          repairs.
+        </dd>
+        <dt>Paired demo</dt>
+        <dd>Backups and checkout tests on isolated copies.</dd>
+        <dt>Owner repair</dt>
+        <dd>
+          One validated migration-free update on the idle demo, after review and
+          explicit approval.
+        </dd>
+      </dl>
       <details class="export">
-        <summary>Connect a different WooCommerce store</summary>
-        <p>
-          For authorized staging stores,
-          <a href="/wordpress/whodunit.zip">download the WordPress exporter</a>.
-          Install it in WordPress and open Tools → Whodunit. Review your export
-          with your operator, then import it with the matching reviewed software
-          packages. A scenario includes up to 20 virtual products and general
-          coupon rules. It excludes orders, passwords, payment settings and
-          original coupon codes.
-        </p>
-        <p>
-          This is a manual, isolated replay. Refresh it with a new export after
-          software changes. Store repairs stay disabled.
+        <summary>Test an authorized staging store</summary>
+        <ol>
+          <li>
+            <a href="/wordpress/whodunit.zip">Download the exporter</a> and
+            install it in your staging site’s WordPress admin.
+          </li>
+          <li>
+            Open Tools → Whodunit. Review the fields and authorize the export.
+          </li>
+          <li>
+            Preview your file here. Share the reviewed export and matching
+            software packages privately with your operator within an hour.
+          </li>
+        </ol>
+        <label for="preview">Preview export on this device</label>
+        <input id="preview" type="file" accept=".json,application/json" />
+        <p id="preview-status" role="status">
+          The preview stays on your device. No upload or checkout will run.
         </p>
       </details>
     </dialog>
@@ -167,7 +192,8 @@
       <p id="context"></p>
       <div id="thread" aria-live="polite"></div>
       <div id="prompts">
-        <button>What changed?</button><button>Has this happened before?</button
+        <button>What do you remember?</button><button>What changed?</button
+        ><button>Has this happened before?</button
         ><button>Which fix passed?</button><button>Are my orders safe?</button>
       </div>
       <form id="question">
@@ -204,7 +230,8 @@
           minlength="3"
         ></textarea>
         <p>
-          Whodunit takes a fresh backup and tests it in a private lab. Up to 12
+          Whodunit takes a fresh backup and tests it in a private lab. Up to
+          <span id="limit">12</span>
           checkouts per case.
         </p>
         <p role="alert" id="problem"></p>

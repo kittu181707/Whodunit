@@ -1,0 +1,351 @@
+{
+  "id": "20261230T154116Z-75a2",
+  "started": "2026-12-30T15:41:16.898378+00:00",
+  "finished": "2026-12-30T15:45:19.141369+00:00",
+  "source": "owner",
+  "published_reproduction": true,
+  "archives": {
+    "mailchimp-for-wp.4.14.0.zip": "11bc5ebea2edbe9ab1ca9e41c112bea77c4636a58f5790a39a3fba66bd0b468c",
+    "faz-cookie-manager.1.27.0.zip": "f528cc307dbcd22064eebfa59304e65de2c3991d7c670820b44cb99e7db49ae9"
+  },
+  "complaint": "Guest checkout is blocked",
+  "elapsed_s": 242.24,
+  "budget": 12,
+  "model": "OpenRouter / nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free \u00b7 OpenRouter / nvidia/nemotron-3-ultra-550b-a55b:free",
+  "verdict": "solved",
+  "interaction_verified": true,
+  "cards": [
+    {
+      "slug": "mailchimp-for-wp",
+      "change": "added",
+      "old": null,
+      "new": "4.14.0",
+      "migration": null,
+      "status": "guilty",
+      "id": "P1",
+      "prior": false
+    },
+    {
+      "slug": "faz-cookie-manager",
+      "change": "added",
+      "old": null,
+      "new": "1.27.0",
+      "migration": null,
+      "status": "guilty",
+      "id": "P2",
+      "prior": false
+    }
+  ],
+  "validated_alternatives": [
+    {
+      "slug": "mailchimp-for-wp",
+      "from": "4.14.0",
+      "to": null,
+      "trials": [
+        5,
+        6
+      ]
+    },
+    {
+      "slug": "faz-cookie-manager",
+      "from": "1.27.0",
+      "to": null,
+      "trials": [
+        7,
+        8
+      ]
+    }
+  ],
+  "detail": "mailchimp-for-wp added at 4.14.0, faz-cookie-manager added at 1.27.0. Undoing either change alone restored checkout twice with the latest data. Checkout also passed after undoing both changes together. Keep the current database. Review compatibility with the plugin maintainer before changing the store.",
+  "stage": "Complete",
+  "archived": true,
+  "evidence": {
+    "01-checkout.webm": {
+      "bytes": 1148465,
+      "sha256": "429535ffcc6f7dea2394eeccac16216f0dbcd2302adb8e528b78bb34779d9d04"
+    },
+    "01-checkout.png": {
+      "bytes": 58216,
+      "sha256": "7accd8b9a6185affbddb47dd81838ea2cc39141fca2caf186a925bfc5114af0a"
+    },
+    "01-php.log": {
+      "bytes": 24,
+      "sha256": "68ec27be35c058f29ee9e7a09a9cd5a45abd69b0c76b05c0cf800d641f358524"
+    },
+    "02-checkout.webm": {
+      "bytes": 1077463,
+      "sha256": "e4c4f5665565bf8ef480c7ba9db31f5a7b6fe72fcab047735538a7679c80d8e8"
+    },
+    "02-checkout.png": {
+      "bytes": 58216,
+      "sha256": "7accd8b9a6185affbddb47dd81838ea2cc39141fca2caf186a925bfc5114af0a"
+    },
+    "02-php.log": {
+      "bytes": 24,
+      "sha256": "68ec27be35c058f29ee9e7a09a9cd5a45abd69b0c76b05c0cf800d641f358524"
+    },
+    "03-checkout.webm": {
+      "bytes": 800703,
+      "sha256": "da611d51116c27ee844561a36fd7aed48d9febe548ce03ae6d9eb826f554d1b2"
+    },
+    "03-checkout.png": {
+      "bytes": 39564,
+      "sha256": "43a90eed5e26b776e5d63d9bda3e63b08bfc88330f1b264ac7351a2cc7637031"
+    },
+    "03-php.log": {
+      "bytes": 24,
+      "sha256": "68ec27be35c058f29ee9e7a09a9cd5a45abd69b0c76b05c0cf800d641f358524"
+    },
+    "04-checkout.webm": {
+      "bytes": 780141,
+      "sha256": "c876ec8b1df72861edbf0a28039351fdc0c96d04d017d4740e4b4fe5aa294ed6"
+    },
+    "04-checkout.png": {
+      "bytes": 39564,
+      "sha256": "43a90eed5e26b776e5d63d9bda3e63b08bfc88330f1b264ac7351a2cc7637031"
+    },
+    "04-php.log": {
+      "bytes": 24,
+      "sha256": "68ec27be35c058f29ee9e7a09a9cd5a45abd69b0c76b05c0cf800d641f358524"
+    },
+    "05-checkout.webm": {
+      "bytes": 2364000,
+      "sha256": "534a66d7a31f22163ae915fe44543caa5aa37b3a78169b0e341f17563cc694d6"
+    },
+    "05-checkout.png": {
+      "bytes": 76430,
+      "sha256": "538a3215c562197c68960ac0fbaa9b8f759e080e360f31ab78a944e8f21c2c59"
+    },
+    "05-php.log": {
+      "bytes": 24,
+      "sha256": "68ec27be35c058f29ee9e7a09a9cd5a45abd69b0c76b05c0cf800d641f358524"
+    },
+    "06-checkout.webm": {
+      "bytes": 2346572,
+      "sha256": "8ca69c10bf3ca375e33db3db14078d4c000a0e1836cb290d89557513fb5e403a"
+    },
+    "06-checkout.png": {
+      "bytes": 76430,
+      "sha256": "538a3215c562197c68960ac0fbaa9b8f759e080e360f31ab78a944e8f21c2c59"
+    },
+    "06-php.log": {
+      "bytes": 24,
+      "sha256": "68ec27be35c058f29ee9e7a09a9cd5a45abd69b0c76b05c0cf800d641f358524"
+    },
+    "07-checkout.webm": {
+      "bytes": 1166576,
+      "sha256": "e85b54bba30c9e09d5124e274e04af834ec883b3aa5942db069d3d06367aa504"
+    },
+    "07-checkout.png": {
+      "bytes": 58216,
+      "sha256": "7accd8b9a6185affbddb47dd81838ea2cc39141fca2caf186a925bfc5114af0a"
+    },
+    "07-php.log": {
+      "bytes": 24,
+      "sha256": "68ec27be35c058f29ee9e7a09a9cd5a45abd69b0c76b05c0cf800d641f358524"
+    },
+    "08-checkout.webm": {
+      "bytes": 1108539,
+      "sha256": "8208dd01356a28e202c3df17d307d73e5db484997ab1efda693cc60ceb48b8fb"
+    },
+    "08-checkout.png": {
+      "bytes": 58216,
+      "sha256": "7accd8b9a6185affbddb47dd81838ea2cc39141fca2caf186a925bfc5114af0a"
+    },
+    "08-php.log": {
+      "bytes": 24,
+      "sha256": "68ec27be35c058f29ee9e7a09a9cd5a45abd69b0c76b05c0cf800d641f358524"
+    }
+  },
+  "database_copy": "64629e4ebd1f590c67b8917470af8fa85b1852c4fd6c6ca871b21b640518a354",
+  "runs": [
+    {
+      "n": 1,
+      "attempt": 1,
+      "reverted": [
+        "mailchimp-for-wp",
+        "faz-cookie-manager"
+      ],
+      "config": "Control",
+      "seconds": 23.4,
+      "restore_s": 3.18,
+      "step": "Place order",
+      "steps": [
+        "Add to cart",
+        "Guest details",
+        "Check cart total",
+        "Apply coupon",
+        "Check total",
+        "Place order"
+      ],
+      "totals": {
+        "before": "$18.00",
+        "total": "$16.20",
+        "receipt": "$16.20",
+        "discount": "-$1.80"
+      },
+      "outcome": "pass"
+    },
+    {
+      "n": 2,
+      "attempt": 2,
+      "reverted": [
+        "mailchimp-for-wp",
+        "faz-cookie-manager"
+      ],
+      "config": "Control",
+      "seconds": 23.3,
+      "restore_s": 3.31,
+      "step": "Place order",
+      "steps": [
+        "Add to cart",
+        "Guest details",
+        "Check cart total",
+        "Apply coupon",
+        "Check total",
+        "Place order"
+      ],
+      "totals": {
+        "before": "$18.00",
+        "total": "$16.20",
+        "receipt": "$16.20",
+        "discount": "-$1.80"
+      },
+      "outcome": "pass"
+    },
+    {
+      "n": 3,
+      "attempt": 1,
+      "reverted": [],
+      "config": "Latest",
+      "seconds": 36.86,
+      "restore_s": 2.38,
+      "step": "Add to cart",
+      "steps": [],
+      "totals": {},
+      "outcome": "fail"
+    },
+    {
+      "n": 4,
+      "attempt": 2,
+      "reverted": [],
+      "config": "Latest",
+      "seconds": 39.85,
+      "restore_s": 3.22,
+      "step": "Add to cart",
+      "steps": [],
+      "totals": {},
+      "outcome": "fail"
+    },
+    {
+      "n": 5,
+      "attempt": 1,
+      "reverted": [
+        "mailchimp-for-wp"
+      ],
+      "config": "Remove P1",
+      "seconds": 37.18,
+      "restore_s": 3.05,
+      "step": "Place order",
+      "steps": [
+        "Add to cart",
+        "Guest details",
+        "Check cart total",
+        "Apply coupon",
+        "Check total",
+        "Place order"
+      ],
+      "totals": {
+        "before": "$18.00",
+        "total": "$16.20",
+        "receipt": "$16.20",
+        "discount": "-$1.80"
+      },
+      "outcome": "pass"
+    },
+    {
+      "n": 6,
+      "attempt": 2,
+      "reverted": [
+        "mailchimp-for-wp"
+      ],
+      "config": "Remove P1",
+      "seconds": 33.83,
+      "restore_s": 3.49,
+      "step": "Place order",
+      "steps": [
+        "Add to cart",
+        "Guest details",
+        "Check cart total",
+        "Apply coupon",
+        "Check total",
+        "Place order"
+      ],
+      "totals": {
+        "before": "$18.00",
+        "total": "$16.20",
+        "receipt": "$16.20",
+        "discount": "-$1.80"
+      },
+      "outcome": "pass"
+    },
+    {
+      "n": 7,
+      "attempt": 1,
+      "reverted": [
+        "faz-cookie-manager"
+      ],
+      "config": "Remove P2",
+      "seconds": 20.63,
+      "restore_s": 2.48,
+      "step": "Place order",
+      "steps": [
+        "Add to cart",
+        "Guest details",
+        "Check cart total",
+        "Apply coupon",
+        "Check total",
+        "Place order"
+      ],
+      "totals": {
+        "before": "$18.00",
+        "total": "$16.20",
+        "receipt": "$16.20",
+        "discount": "-$1.80"
+      },
+      "outcome": "pass"
+    },
+    {
+      "n": 8,
+      "attempt": 2,
+      "reverted": [
+        "faz-cookie-manager"
+      ],
+      "config": "Remove P2",
+      "seconds": 21.21,
+      "restore_s": 3.23,
+      "step": "Place order",
+      "steps": [
+        "Add to cart",
+        "Guest details",
+        "Check cart total",
+        "Apply coupon",
+        "Check total",
+        "Place order"
+      ],
+      "totals": {
+        "before": "$18.00",
+        "total": "$16.20",
+        "receipt": "$16.20",
+        "discount": "-$1.80"
+      },
+      "outcome": "pass"
+    }
+  ],
+  "events": [
+    "Model selected the checkout test.",
+    "Selected 20261230T130313Z-current because it passed checkout twice in check 20261230T130313Z-3641.",
+    "Model selected P1 to isolate its effect.",
+    "Model selected P2 to isolate its effect."
+  ]
+}

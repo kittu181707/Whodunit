@@ -13,6 +13,13 @@ function buttons() {
 }
 function show(data) {
   busy = data.busy;
+  if (data.desktop && !desktopStarted) {
+    desktopStarted = true;
+    el("workspace").hidden = el("delivery").hidden = false;
+    el("manual").hidden = true;
+    el("review").parentElement.hidden = true;
+    refreshOwner();
+  }
   el("org").textContent = data.org + " · whodunit-store";
   el("step").textContent = data.step || "";
   record = data.record;
@@ -22,6 +29,10 @@ function show(data) {
     el("case").value = record.case;
     el("slug").value = record.slug;
     el("phase").textContent = record.phase;
+    el("phase").classList.toggle(
+      "warning",
+      !["verified", "restored checkout passed"].includes(record.phase),
+    );
     el("change").textContent =
       record.slug + " · " + record.from + " → " + record.to;
     el("digest").textContent = record.plan;
@@ -45,12 +56,21 @@ function show(data) {
           record.post_check && "Post-check " + record.post_check,
           record.recovery_check && "Recovery check " + record.recovery_check,
           record.database_unchanged === true && "Database unchanged",
+          record.phase === "manual intervention" &&
+            "Verification stopped. Keep maintenance mode on and review the journal.",
         ]
           .filter(Boolean)
           .join(" · ");
+    if (record.preserved_orders != null && record.database_unchanged)
+      el("health").textContent +=
+        " · " + record.preserved_orders + " matching orders";
+    if (pending && record.orders != null)
+      el("health").textContent +=
+        " · " + record.orders + " orders in current snapshot";
   }
   buttons();
   if (busy) setTimeout(read, 1500);
+  else if (desktopStarted && record) refreshOwner();
 }
 async function read() {
   try {
@@ -116,4 +136,111 @@ for (const id of ["case", "slug"])
     record = null;
   };
 el("confirm").onchange = buttons;
+
+let desktopStarted = false,
+  enabled = false,
+  timer,
+  lastFeed;
+async function desktopAction(choice) {
+  const r = await fetch("/desktop/" + choice, {
+    method: "POST",
+    headers: { "X-Whodunit": "owner" },
+  });
+  if (!r.ok) {
+    el("recent").textContent = (await r.json()).detail;
+    return;
+  }
+  if (choice === "quit") {
+    clearTimeout(timer);
+    el("delivery").textContent =
+      "Owner app closed. Desktop monitoring stopped.";
+    el("workspace").hidden = el("review").parentElement.hidden = true;
+    return;
+  }
+  await refreshOwner();
+}
+el("refresh").onclick = () => desktopAction("refresh");
+el("quit").onclick = () => desktopAction("quit");
+el("preference").onclick = () => desktopAction(enabled ? "disable" : "enable");
+function openItem(item) {
+  if (busy) return;
+  el("case").value = item.case;
+  el("slug").value = item.slug;
+  el("review").parentElement.hidden = false;
+  el("record").hidden = true;
+  el("review").textContent = item.phase
+    ? "Repair journal"
+    : "Review proposed repair";
+  el("review").scrollIntoView({ block: "center" });
+  send(item.phase ? "status" : "prepare");
+}
+async function refreshOwner() {
+  clearTimeout(timer);
+  try {
+    const r = await fetch("/desktop");
+    if (!r.ok) throw Error();
+    const data = await r.json();
+    enabled = data.enabled;
+    el("preference").textContent = enabled ? "Disable" : "Enable";
+    el("recent").textContent = data.jobs
+      .slice(0, 2)
+      .map((j) => j.slug + " · " + j.status + " · " + j.step)
+      .join(" | ");
+    el("outbox").textContent =
+      data.notifications
+        .map((n) => n.stamp + " UTC · " + n.kind + " · " + n.status)
+        .join("\n") || "No desktop deliveries yet.";
+    el("summary").textContent =
+      data.error ||
+      (data.feed
+        ? data.feed.state + " · Private demo store"
+        : "Reading the private agent…");
+    el("summary").classList.toggle(
+      "warning",
+      !!data.error || data.feed?.state !== "Checkout passed",
+    );
+    const list = [...(data.feed?.cases || [])];
+    for (const job of data.jobs) {
+      if (job.status === "complete") continue;
+      const proposal = list.find((item) => item.case === job.id);
+      if (proposal) proposal.phase = "Read journal";
+      else list.push({ case: job.id, slug: job.slug, phase: "Read journal" });
+    }
+    if ((data.feed || list.length) && lastFeed !== JSON.stringify(list)) {
+      lastFeed = JSON.stringify(list);
+      el("proposals").replaceChildren();
+      if (!list.some((item) => !item.phase || item.phase === "pending")) {
+        const note = document.createElement("p");
+        note.textContent = list.length
+          ? "No new eligible repair. Previous decisions are available below."
+          : "No eligible repair to review.";
+        el("proposals").append(note);
+      }
+      for (const item of list) {
+        const button = document.createElement("button");
+        button.className = "item";
+        button.textContent =
+          item.slug +
+          " " +
+          (item.from ? item.from + " → " + item.to : "") +
+          " · #" +
+          item.case.slice(-4).toUpperCase() +
+          " · " +
+          (item.phase || "Review proposal");
+        button.disabled = busy;
+        button.onclick = () => openItem(item);
+        el("proposals").append(button);
+      }
+      const linked = list.find(
+        (row) => row.case === caseId && row.slug === slug,
+      );
+      if (linked && !busy && el("review").parentElement.hidden && linked.phase)
+        openItem(linked);
+    }
+  } catch {
+    el("summary").textContent =
+      "Owner service unavailable. Reopen the owner app.";
+  }
+  timer = setTimeout(refreshOwner, 4000);
+}
 read();

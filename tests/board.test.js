@@ -263,6 +263,35 @@ test("approval only exposed for a migration-free validated change", () => {
   assert.doesNotMatch(board(c).board.innerHTML, /Review in owner console/);
 });
 
+test("content changes and limited investigations never offer automated maintenance", () => {
+  const c = sample();
+  c.validated_alternatives = [
+    { slug: "bundle", from: "1", to: "1", trials: [5, 6] },
+  ];
+  c.cards = [
+    {
+      id: "P1",
+      slug: "bundle",
+      change: "content",
+      old: "1",
+      new: "1",
+      migration: null,
+      status: "guilty",
+    },
+  ];
+  const markup = board(c).board.innerHTML;
+  assert.match(markup, /File changes at 1/);
+  assert.doesNotMatch(markup, /Review in owner console/);
+  c.cards[0].migration = false;
+  c.cards[0].new = c.validated_alternatives[0].from = "2";
+  for (const key of ["partial_search", "synthetic", "published_reproduction"]) {
+    assert.doesNotMatch(
+      board({ ...c, [key]: true }).board.innerHTML,
+      /Review in owner console/,
+    );
+  }
+});
+
 test("only a displayed notification counts as delivered", () => {
   const notices = [];
   const saved = new Map();

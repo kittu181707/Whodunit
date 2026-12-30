@@ -72,7 +72,21 @@ def commitment(key):
 
 def run(original, mode):
     independent = mode == "independent"
-    current, key = prepare(original, 2 if independent else 6, 2 if independent else 1)
+    content = mode == "content"
+    current, key = prepare(
+        original, 2 if independent or content else 6, 2 if independent else 1
+    )
+    if content:
+        # Two revisions of each generated plugin have identical headers.
+        # No fault identity is given to the selector or the model.
+        previous = copy.deepcopy(current)
+        previous.name = "earlier-" + secrets.token_hex(5)
+        for slug in set(current.m["plugins"]) - set(original.m["plugins"]):
+            path = f"wp-content/plugins/{slug}/main.php"
+            previous.members[path] = (
+                current.members[path].split(b"*/", 1)[0] + b"*/\n// previous build\n"
+            )
+        original = previous
     folder = Path("synthetic") / current.name
     folder.mkdir(parents=True)
     case = {
@@ -110,7 +124,16 @@ def run(original, mode):
             trials = [r for r in runs if r["reverted"] == [slug]]
             assert len(trials) == 2 and all(r["outcome"] == "fail" for r in trials)
     else:
-        assert any(r["config"].startswith("Undo group") for r in runs)
+        if content:
+            assert len(case["cards"]) == 2
+            assert all(
+                c["change"] == "content"
+                and c["old"] == c["new"]
+                and c["migration"] is None
+                for c in case["cards"]
+            )
+        else:
+            assert any(r["config"].startswith("Undo group") for r in runs)
         assert result == key["faults"] and case["verdict"] == "solved"
         assert (
             len([r for r in runs if r["reverted"] == result and r["outcome"] == "pass"])
@@ -127,9 +150,9 @@ if __name__ == "__main__":
         not __debug__
         or LAB != "whodunit-lab"
         or not modes
-        or set(modes) - {"blind", "independent"}
+        or set(modes) - {"blind", "independent", "content"}
     ):
-        raise SystemExit("Choose blind or independent on the disposable lab")
+        raise SystemExit("Choose blind, content or independent on the disposable lab")
     with exclusive():
         _, original = read_pair(Box())
         try:

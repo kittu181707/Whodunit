@@ -125,3 +125,49 @@ input[type="checkbox"] {
     padding: 14px;
   }
 }
+
+main > section + section {
+  margin-top: 20px;
+}
+.heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+#summary {
+  font-weight: 610;
+  color: #006848;
+  margin: 10px 0;
+}
+.item {
+  display: flex;
+  width: 100%;
+  justify-content: flex-start;
+  text-align: left;
+  margin-top: 12px;
+  min-height: 48px;
+  padding: 14px;
+  background: #f1f7ff;
+}
+#outbox,
+#recent {
+  white-space: pre-line;
+  margin-top: 14px;
+  font-size: 13px;
+}
+#preference {
+  color: #00614f;
+  background: #dcfaee;
+}
+
+#phase.warning {
+  background: #fff1cf;
+  color: #7a4800;
+}
+#summary.warning {
+  color: #8d4c06;
+}
+.item {
+  overflow-wrap: anywhere;
+}

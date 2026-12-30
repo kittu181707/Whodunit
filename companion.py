@@ -63,7 +63,74 @@ def health(cases):
     }
 
 
+def owner_feed(snapshot):
+    """Small owner-only projection without orders, commands or scenario access."""
+    rows = []
+    events = []
+    h = snapshot["health"]
+    if h.get("alert"):
+        events.append({"id": h["alert"] + "/" + h["state"], "kind": "incident"})
+    for c in snapshot["cases"]:
+        if (
+            c.get("scenario_origin")
+            or c.get("synthetic")
+            or c.get("published_reproduction")
+        ):
+            continue
+        if (
+            c.get("id") != h.get("id")
+            and c.get("stage") in ("Complete", "Archive pending", "Interrupted")
+            and not qualified(c)
+        ):
+            event = health([c])
+            events.append(
+                {"id": event["alert"] + "/" + event["state"], "kind": "incident"}
+            )
+        receipt = c.get("repair") or {}
+        if receipt:
+            events.append({"id": c["id"] + "/" + receipt["phase"], "kind": "repair"})
+        if c.get("partial_search") or c.get("interaction_verified") is False:
+            continue
+        if not receipt and c.get("id") != h.get("id") and c.get("id") != h.get("alert"):
+            continue
+        if (
+            not (
+                c.get("verdict") == "solved"
+                and c.get("archived")
+                and c.get("stage") == "Complete"
+            )
+            or len(c["cards"]) != 1
+        ):
+            continue
+        card = c["cards"][0]
+        if (
+            not card.get("old")
+            or card["old"] == card["new"]
+            or card.get("migration") is not False
+            or card["status"] != "guilty"
+        ):
+            continue
+        for a in c.get("validated_alternatives", []):
+            if (a["slug"], a["from"], a["to"]) == (
+                card["slug"],
+                card["new"],
+                card["old"],
+            ) and len(a["trials"]) == 2:
+                rows.append(
+                    {
+                        "case": c["id"],
+                        "slug": a["slug"],
+                        "from": a["from"],
+                        "to": a["to"],
+                        "phase": receipt.get("phase"),
+                        "trials": a["trials"],
+                    }
+                )
+    return {"state": h["state"], "time": h.get("time"), "cases": rows, "events": events}
+
+
 TOPICS = {
+    "memory": r"\b(remember|recall|last repair|last incident|fixed last|last time)\b",
     "history": r"\b(before|prior|past|again|previous|history|similar|earlier|repeat)\b",
     "orders": r"\b(database|order[s]? (?:safe|preserved|lost)|lose|lost|data|preserv\w+)\b",
     "repair": r"\b(repair\w*|fix\w*|undo|roll ?back|restore\w*|recover\w*|approv\w*|safe)\b",
@@ -119,10 +186,60 @@ def respond(question, case, cases, previous, router=None, *, status=None):
         )
         if topic:
             model = planner.name
+    cases = [
+        other
+        for other in cases
+        if other.get("scenario_origin") == case.get("scenario_origin")
+        and not other.get("synthetic")
+        and not other.get("published_reproduction")
+    ]
+    if (
+        topic in ("orders", "repair", "evidence", "why")
+        and previous
+        and previous[-1].get("topic") in ("memory", "history")
+    ):
+        prior = previous[-1].get("references", [])
+        if prior and re.search(
+            r"\b(that|it|then|those|there|previous|orders)\b", text, re.IGNORECASE
+        ):
+            case = next((other for other in cases if other["id"] == prior[0]), case)
     cards = case.get("cards", [])
     repair = case.get("repair", {})
     references = []
-    if topic == "history":
+    if topic == "memory":
+        records = [
+            other
+            for other in cases
+            if other.get("archived")
+            and other.get("stage") == "Complete"
+            and other.get("validated_alternatives")
+            and other.get("verdict") == "solved"
+        ]
+        if re.search(r"repair|fixed", text, re.IGNORECASE):
+            records = [
+                o
+                for o in records
+                if o.get("repair", {}).get("phase")
+                in (
+                    "verified",
+                    "restored checkout passed",
+                    "original files restored checkout unresolved",
+                )
+            ]
+        references = [item["id"] for item in records[:3]]
+        answer = (
+            " ".join(
+                f"{item['started'][:10]} · {item['detail']} "
+                + (
+                    "Store journal · " + item["repair"]["phase"] + "."
+                    if item.get("repair")
+                    else "Lab finding only."
+                )
+                for item in records[:3]
+            )
+            or "No matching verified incident in this store’s history."
+        )
+    elif topic == "history":
         slugs = {c["slug"] for c in cards}
         prior = [
             other
@@ -131,7 +248,10 @@ def respond(question, case, cases, previous, router=None, *, status=None):
             and other.get("stage") == "Complete"
             and other.get("archived")
             and other.get("validated_alternatives")
-            and any(a["slug"] in slugs for a in other["validated_alternatives"])
+            and (
+                not slugs
+                or any(a["slug"] in slugs for a in other["validated_alternatives"])
+            )
         ]
         references = [c["id"] for c in prior[:3]]
         answer = (
@@ -151,6 +271,16 @@ def respond(question, case, cases, previous, router=None, *, status=None):
             if repair.get("database_unchanged") is True
             else "The tests only use copies. I have no proof that the store database stayed unchanged after a repair."
         )
+        if (
+            repair.get("database_unchanged") is True
+            and repair.get("preserved_orders") is not None
+        ):
+            answer += (
+                f" The order checks matched for {repair['preserved_orders']} orders."
+            )
+        if repair.get("database_unchanged") is False:
+            answer = "The database changed. I cannot confirm order preservation. Review the journal."
+        references = [case["id"]]
     elif topic == "repair":
         answer = (
             f"{repair['slug']} · {repair['phase']}."
@@ -165,6 +295,14 @@ def respond(question, case, cases, previous, router=None, *, status=None):
             references.append(repair["recovery_check"])
         elif repair.get("check"):
             references.append(repair["check"])
+        if references:
+            follow = next((o for o in cases if o["id"] == references[0]), None)
+            if follow and qualified(follow):
+                answer += " The fresh checkout passed twice."
+            elif follow:
+                answer += " The follow-up did not qualify as a passing checkout."
+            else:
+                answer += " The follow-up report is unavailable."
     elif topic == "cart":
         b = case.get("baseline")
         answer = (
@@ -189,7 +327,12 @@ def respond(question, case, cases, previous, router=None, *, status=None):
         answer = (
             ", ".join(case.get("unsupported", []))
             or ", ".join(
-                f"{c['slug']} · {c['old'] or 'added'} → {c['new']}" for c in cards
+                (
+                    f"{c['slug']} · files changed at version {c['new']}"
+                    if c.get("change") == "content"
+                    else f"{c['slug']} · {c['old'] or 'added'} → {c['new']}"
+                )
+                for c in cards
             )
             or "No plugin versions changed in this comparison."
         )
@@ -199,6 +342,11 @@ def respond(question, case, cases, previous, router=None, *, status=None):
             h["state"] + ". Last verified checkout · " + (h["last_pass"] or "none yet")
         )
         references = [h["id"]]
+        observed = next((x for x in cases if x["id"] == h["id"]), None)
+        if observed and observed.get("detail"):
+            answer += ". " + observed["detail"]
+        if h["state"] == "Check overdue":
+            answer += " The latest verified check is over 24 hours old."
     elif topic == "why":
         answer = case.get("detail") or case["stage"]
     else:

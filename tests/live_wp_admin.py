@@ -139,6 +139,9 @@ def exercise(host):
                 BASE + "/wp-admin/tools.php?page=whodunit-export",
                 wait_until="domcontentloaded",
             )
+            consent = page.locator('input[name="authorized"]')
+            assert not consent.is_checked()
+            consent.check()
             with page.expect_download() as download:
                 page.locator("form[action*='admin-post.php'] #submit").click()
             export = out / (label + ".json")
@@ -163,6 +166,7 @@ def exercise(host):
                 scenario["plugins"],
                 flush=True,
             )
+            assert scenario["format"] == 2 and scenario["software"]
             packages(scenario, out)
         browser.close()
 

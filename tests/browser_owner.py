@@ -2,18 +2,21 @@
 
 import secrets
 import socket
+import tempfile
 import threading
 import time
+from pathlib import Path
 from unittest.mock import patch
 
 import uvicorn
 from playwright.sync_api import expect, sync_playwright
 
 from ops import console
+from ops.desktop import DEMO_ORG, Desktop
 from store.repair import digest
 
 
-def exercise():
+def exercise(desktop=None):
     plan = {
         "case": "20260101T000000Z-" + secrets.token_hex(2),
         "slug": "sample",
@@ -36,12 +39,20 @@ def exercise():
         }[a.action]
         return {"plan": plan, "phase": phase}
 
-    with socket.socket() as sock:
+    if desktop:
+        desktop.feed = {
+            "state": "Checkout failed",
+            "cases": [plan | {"phase": None}],
+            "events": [],
+        }
+    with socket.socket() as sock, patch("ops.owner.main", operator):
         sock.bind(("127.0.0.1", 0))
         host = "127.0.0.1:" + str(sock.getsockname()[1])
         with patch.object(console, "HOST", host), sync_playwright() as pw:
             config = uvicorn.Config(
-                console.create_app("test", "unused", operator),
+                console.create_app(
+                    DEMO_ORG if desktop else "test", "unused", operator, desktop=desktop
+                ),
                 proxy_headers=False,
                 log_level="error",
             )
@@ -60,11 +71,34 @@ def exercise():
                 page = browser.new_page(viewport={"width": 360, "height": 800})
                 page.set_default_timeout(8000)
                 page.goto("http://" + host + "/#" + plan["case"] + "/" + plan["slug"])
-                expect(page.locator("#org")).to_contain_text("test")
+                expect(page.locator("#org")).to_contain_text(
+                    DEMO_ORG if desktop else "test"
+                )
                 page.evaluate("document.fonts.ready")
                 assert page.evaluate("document.fonts.check('14px Inter')")
                 assert page.locator(".brand img").evaluate("el=>el.naturalWidth>0")
                 phase = page.locator("#phase")
+                if desktop:
+                    expect(page.locator("#manual")).to_be_hidden()
+                    page.locator("button.item").click()
+                    expect(phase).to_have_text("pending")
+                    expect(page.locator("#approve")).to_be_disabled()
+                    page.locator("#confirm").check()
+                    page.once("dialog", lambda d: d.dismiss())
+                    page.locator("#approve").click()
+                    assert actions == ["prepare"]
+                    page.once("dialog", lambda d: d.accept())
+                    page.locator("#approve").click()
+                    expect(phase).to_have_text("verified")
+                    assert actions == ["prepare", "approve"]
+                    assert desktop.snapshot()["jobs"][0]["step"] == "verified"
+                    page.locator("#quit").click()
+                    assert desktop.stop.wait(3)
+                    print(
+                        "Desktop owner passed with test operator: automatic proposal, cancel, confirm, verification and quit"
+                    )
+                    browser.close()
+                    return
                 page.locator("#prepare").click()
                 expect(phase).to_have_text("pending")
                 expect(page.locator("#approve")).to_be_disabled()
@@ -109,3 +143,5 @@ def exercise():
 
 if __name__ == "__main__":
     exercise()
+    with tempfile.TemporaryDirectory() as folder:
+        exercise(Desktop(Path(folder) / "test.sqlite", "unused"))

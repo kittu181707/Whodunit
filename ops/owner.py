@@ -6,8 +6,14 @@ import re
 import subprocess
 import sys
 
+DEMO_ORG = "kittu-trades"
+
 
 def invoke(options, role, args):
+    if options.org != DEMO_ORG:
+        raise ValueError(
+            "Owner controls are reserved for the authorized demo organization"
+        )
     cmd = [
         options.fly,
         "sprites",
@@ -23,7 +29,12 @@ def invoke(options, role, args):
         *args,
     ]
     return subprocess.run(
-        cmd, check=True, text=True, stdout=subprocess.PIPE, timeout=1250
+        cmd,
+        check=True,
+        text=True,
+        stdout=subprocess.PIPE,
+        timeout=1250,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     ).stdout.strip()
 
 
@@ -107,10 +118,13 @@ def main(a, progress=lambda _: None):
         StopIteration,
         KeyboardInterrupt,
     ):
+        if getattr(a, "supervised", False):
+            raise
         # A dropped connection can mean the exchange already happened. Resolve by journal.
         state = operator(a, "status")
         if (
             state["phase"] in ("switching", "awaiting check", "recovering")
+            and not state.get("verification_error")
             and state.get("approval") == a.value
         ):
             recovered = operator(a, "recover", a.value)

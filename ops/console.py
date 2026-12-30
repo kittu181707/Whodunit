@@ -37,15 +37,51 @@ def present(record):
         "failure": plan.get("failure"),
         "post_check": record.get("post_check"),
         "database_unchanged": record.get("database_unchanged"),
+        "preserved_orders": record.get("preserved_orders"),
+        "orders": plan.get("state", {}).get("orders", {}).get("count"),
         "recovery_check": record.get("recovery_check"),
     }
 
 
-def create_app(org, fly, run=owner.main):
+def create_app(org, fly, run=owner.main, *, desktop=None):
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.mount("/assets", StaticFiles(directory=ROOT), name="assets")
     lock = threading.Lock()
     state = {"busy": False, "org": org}
+
+    if desktop is not None:
+        from ops.desktop import DEMO_ORG
+
+        if org != DEMO_ORG:
+            raise ValueError("Demo owner only")
+        run = desktop.run
+
+        @app.get("/desktop")
+        def desktop_state():
+            return desktop.snapshot()
+
+        @app.post("/desktop/{choice}")
+        def configure(choice: str):
+            if choice in ("enable", "disable"):
+                if choice == "enable" and (desktop.feed is None or desktop.error):
+                    raise HTTPException(
+                        409, "Refresh the owner view before enabling alerts."
+                    )
+                desktop.settings(choice == "enable")
+            elif choice == "refresh":
+                threading.Thread(target=desktop.refresh, daemon=True).start()
+            elif choice == "quit":
+                with lock:
+                    if state["busy"] or (
+                        desktop and (desktop.stop.is_set() or desktop.restoring)
+                    ):
+                        raise HTTPException(
+                            409, "Wait for the current action to finish."
+                        )
+                    desktop.stop.set()
+            else:
+                raise HTTPException(404)
+            return {"accepted": True}
 
     @app.middleware("http")
     async def local(request: Request, call_next):
@@ -84,12 +120,14 @@ def create_app(org, fly, run=owner.main):
     @app.get("/state")
     def status():
         with lock:
-            return state.copy()
+            return state.copy() | {"desktop": desktop is not None}
 
     @app.post("/decision", status_code=202)
     def decide(body: Decision):
         with lock:
-            if state["busy"]:
+            if state["busy"] or (
+                desktop and (desktop.stop.is_set() or desktop.restoring)
+            ):
                 raise HTTPException(409, "Another decision is being processed.")
             record = state.get("record") or {}
             decision = body.action in ("approve", "reject", "recover")
@@ -115,7 +153,12 @@ def create_app(org, fly, run=owner.main):
                 body.plan if decision else body.slug if body.action == "prepare" else ""
             )
             args = SimpleNamespace(
-                action=body.action, value=value, case=body.case, org=org, fly=fly
+                action=body.action,
+                value=value,
+                case=body.case,
+                org=org,
+                fly=fly,
+                slug=body.slug,
             )
             state.update(
                 busy=True,

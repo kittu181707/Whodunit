@@ -17,8 +17,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from casebook import attempt_budget, exclusive, execute
-from detective import MAX_ATTEMPTS
 from companion import PRIVATE, health, remember
+from detective import MAX_ATTEMPTS
 from engine import HOME
 from planner import Planner
 from scope import preflight
@@ -65,7 +65,11 @@ def extension():
 
 
 @app.get("/api/board")
-def cases():
+def board_snapshot():
+    return cases()
+
+
+def cases(*, full=False):
     timeline = []
     reports = []
     patrol = None
@@ -100,7 +104,7 @@ def cases():
             timeline.append(case)
         if case["source"] == "nightly" and not patrol:
             patrol = case
-        if case["opened"] and len(reports) < 50:
+        if case["opened"] and (full or len(reports) < 50):
             reports.append(case)
     return {
         "health": health(timeline),
@@ -161,7 +165,7 @@ def ask(token: str, request: Request, body: Question):
     authorize(request)
     if not ID.fullmatch(token):
         raise HTTPException(404)
-    snapshot = cases()
+    snapshot = cases(full=True)
     by_id = {c["id"]: c for c in [*snapshot["cases"], snapshot["patrol"]] if c}
     if token not in by_id:
         raise HTTPException(404)

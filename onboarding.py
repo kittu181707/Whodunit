@@ -9,6 +9,7 @@ import zipfile
 from decimal import Decimal
 
 from gateway import LIMIT, Box, sha
+from lab.trees import tree_digest
 from sitecheck import target
 from snapshots import unpack
 
@@ -35,8 +36,13 @@ def validate(s, origin, now=None):
         "php",
         "currency",
     }
+    if isinstance(s, dict) and s.get("format") == 2:
+        fields.add("software")
     check(
-        isinstance(s, dict) and set(s) == fields and s["format"] == 1,
+        isinstance(s, dict)
+        and set(s) == fields
+        and type(s["format"]) is int
+        and s["format"] in (1, 2),
         "Expected a Whodunit checkout export.",
     )
     check(
@@ -60,6 +66,19 @@ def validate(s, origin, now=None):
         and 1 <= len(s["plugins"]) <= 64,
         "Check software inventory",
     )
+    if s["format"] == 2:
+        proof = s["software"]
+        check(
+            isinstance(proof, dict)
+            and set(proof)
+            == {"plugins/" + k for k in s["plugins"]}
+            | {"themes/" + k for k in s["theme"]}
+            and all(
+                isinstance(v, str) and re.fullmatch("[0-9a-f]{64}", v)
+                for v in proof.values()
+            ),
+            "Missing installed software fingerprints",
+        )
     for item in [
         s["wordpress"],
         s["php"],
@@ -152,6 +171,20 @@ def package(s, packages):
 
 def validate_content(s, content):
     members = unpack(content)
+    if s.get("format") == 2:
+        for name, expected in s["software"].items():
+            prefix = "wp-content/" + name + "/"
+            measured = tree_digest(
+                sorted(
+                    (k[len(prefix) :], v)
+                    for k, v in members.items()
+                    if k.startswith(prefix)
+                )
+            )
+            check(
+                measured == expected,
+                "Reviewed archive does not match the installed files for " + name,
+            )
     roots = {k.split("/")[1] + "/" + k.split("/")[2] for k in members}
     check(
         roots
