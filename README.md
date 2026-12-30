@@ -14,9 +14,29 @@ flowchart LR
   Lab -->|verifier observations and recordings| Agent
   Agent -->|evidence and history| Box
   Agent -->|limited planning choices| OpenRouter
-  Owner -->|local console and Fly operator access| Store
+  Owner -->|exact approval via trusted Windows app| Store
 ```
 
+
+## Validation at a glance
+
+Reviewed from [dc3dcbc](https://github.com/kittu181707/Whodunit/commit/dc3dcbc). [fd98fce](https://github.com/kittu181707/Whodunit/commit/fd98fce) changed the selector and snapshot comparison. [79d1a3b](https://github.com/kittu181707/Whodunit/commit/79d1a3b) added the owner, recovery, onboarding and memory work. [5a1e409](https://github.com/kittu181707/Whodunit/commit/5a1e409) covered older links and the blind content test. [Detailed results and limits](ENGINEERING.md#final-validation) distinguish live tests, simulated decisions and generated cases.
+
+| Requirement | Status | Evidence and boundary |
+| --- | --- | --- |
+| 1. Owner decisions | Partially implemented | [Windows app](ops/launch.py) read a real journal. [Browser approval](tests/browser_owner.py) used a test operator. A preauthorized, dedicated workstation remains necessary. |
+| 2. Interruption supervision | Partially implemented | [Lab recovery](tests/live_recovery.py) survived four kill points. [Restart reconciliation](ops/desktop.py) used controlled tests. Unknown state pauses. |
+| 3. Independent incident | Verified | [Live selector and eight fresh trials](docs/validation/published.json) reproduced one published FAZ and Mailchimp conflict. Removing either addition worked in the lab. |
+| 4. Bounded search | Verified | [Benchmark](ops/compare_search.py) improved from 34 to 42 exact matches among 106 synthetic single faults at 12 attempts. A 36-attempt ceiling gave 106 matches. |
+| 5. Same-version changes | Verified | [File comparison](snapshots.py) and [blind generated trial](docs/validation/content.json) found a changed build at an unchanged version. No automated repair. |
+| 6. Data preservation | Partially implemented | [Maintenance checks](store/maintenance.py) blocked a competing lab writer. All three lab orders and SQL matched across interruptions. A busy shop or migration requires review. |
+| 7. Background alerts | Verified | [Windows display receipt](docs/validation/notification.json) with dashboard closed. Opt in and leave the owner process running. |
+| 8. Merchant onboarding | Partially implemented | [WordPress admin](tests/live_wp_admin.py), local preview, [reviewed package matching](onboarding.py) and isolated catalog checkout passed. A maintainer still supplies archives. |
+| 9. Personal memory | Verified | [Companion](companion.py) retrieved both prior demo repairs and tied an order follow-up to the latest receipt. |
+| 10. Regression and live verification | Partially implemented | 140 Python and 22 Node tests passed, plus Chromium, private Fly, Box, OpenRouter and WordPress checks. No fresh live owner exchange through the new app. |
+| 11. Engineering record | Verified | [Methods, evidence, remaining risks and reproduction](ENGINEERING.md#final-validation). |
+
+The [Hack-mas brief](https://fly.io/hackmas/) calls for a personal agent on a Sprite with a connector. The private agent runs on Fly and used Box for persistent evidence and OpenRouter for bounded planning. Public sharing, demo production and submission remain separate. Production maintenance and access to arbitrary shops through a URL are **unsupported**.
 
 ## Private demo results
 
@@ -24,14 +44,14 @@ A deliberate guest-coupon regression on the [WooCommerce storefront](docs/storef
 
 ![Whodunit case with six experiments, replay and verified repair](docs/repair.png)
 
-A separate [published checkout conflict](https://wordpress.org/support/topic/v1-27-0-issue-with-woocommerce-checkout/) reproduced in the isolated Fly lab. Two independently published plugins blocked guest checkout together. Both control runs and both attempts with each plugin alone passed. See the [eight observations](docs/extension-replay/report.json), [checkout screenshot](docs/extension-replay/checkout.png) and [assessment method](ENGINEERING.md#published-plugin-conflict).
+A separate [published checkout conflict](https://wordpress.org/support/topic/v1-27-0-issue-with-woocommerce-checkout/) reproduced in the isolated Fly lab. Two independently published plugins blocked guest checkout together. Both control runs and both attempts with each plugin alone passed. The [live agent run](docs/validation/published.json) chose its own experiments. For the earlier fixed experiment matrix, see the [eight observations](docs/extension-replay/report.json), [checkout screenshot](docs/extension-replay/checkout.png) and [assessment method](ENGINEERING.md#published-plugin-conflict).
 
 The [live test records](docs/live-checks/README.md) include a blind six-plugin search, two independent faults, recovery after process termination, scheduled detection, browser delivery, an approved repair and a WordPress admin export tested through Box and Fly. For isolated repeat tests, the [operator guide](docs/operator.md) explains the access and restoration boundaries.
 
 ## Use Whodunit
 
-- **Paired shop** — Check a fresh backup, file a complaint or ask a follow-up. On the private board, a case remembers up to 24 question and answer pairs. Browser alerts are optional and need the board open.
-- **Repair review** — Run `python -m ops.console --org "$ORG"` locally on a trusted Fly operator's workstation. Review the evidence, exact versions and plan fingerprint before any decision. The model has no maintenance access.
+- **Paired shop** — Check a fresh backup, file a complaint or ask a follow-up. On the private board, a case remembers up to 24 question and answer pairs. Optional browser alerts need the board open. Windows alerts work with it closed while the owner app runs.
+- **Repair review** — Double-click **Whodunit Owner** on the [provisioned Windows workstation](docs/operator.md#windows-owner-app). Select a proposal, confirm maintenance conditions and approve the exact plan. The fallback is `python -m ops.console --org "$ORG"`. Review the evidence, exact versions and plan fingerprint before any decision. The model has no maintenance access.
 - **Another site** — A public URL provides a page check. The [WordPress exporter](wordpress/whodunit/whodunit.php) supports a limited, manual catalog replay using reviewed software packages. The exporter cannot access or repair another site from its URL.
 
 See the [operator guide](docs/operator.md) for access requirements, recovery, onboarding, limits and reproducible live checks.
@@ -62,7 +82,7 @@ The first browser checkout records the item, optional coupon, total before disco
 
 **The planner** classifies the complaint and picks the next single reversion from permitted IDs. The agent counts passes and failures directly from the verifier rows. A keyword check catches obvious payment and discount misclassifications. The deterministic verdict is displayed separately. A local Qwen3 0.6B model was used for the live demo. A single [OpenRouter connector](https://docs.fly.io/sprites/sprites-2/connectors) is detected automatically and tried first with [free routing](https://openrouter.ai/docs/guides/routing/routers/free-router). The free route was verified on the agent through Fly Custom API. The board records each accepted response’s actual model when provided. A connector sends the complaint and compact observations to the model provider. Plugin source, SQL and logs never enter the model prompt. Without an available model the app labels the scripted fallback.
 
-**The experiment budget** is 12 individual browser attempts. A healthy patrol uses two attempts for a direct check or four when comparing two backups. It opens no case. Two control checkouts must agree. To investigate a regression, the latest plugins must then fail twice at the same step. Otherwise the agent reports that it could not reproduce the regression or that results are inconclusive. A previous conviction in Box moves that plugin to the front. With up to four changes the agent tries individual reversions twice. Two successful alternatives require a passing joint reversion for a confirmed interaction. The two-change control already provides that check. At four changes, individual trials can exhaust the budget and leave the interaction unconfirmed. Larger sets are halved until one reversion can be tested directly. A working single mitigation cannot exclude untested interactions. Contradictory, unstable and unresolved searches end without a diagnosis. The model cannot authorize repairs.
+**The experiment budget** defaults to 12 individual browser attempts. Set `WHODUNIT_ATTEMPTS` on the agent to an even number from 2 to 36. Higher limits can cost more and take longer. A healthy patrol uses two attempts for a direct check or four when comparing two backups. It opens no case. Two control checkouts must agree. To investigate a regression, the latest plugins must then fail twice at the same step. Otherwise the agent reports that it could not reproduce the regression or that results are inconclusive. A previous conviction in Box moves that plugin to the front. With up to four changes the agent tries individual reversions twice. Two successful alternatives require a passing joint reversion for a confirmed interaction. The two-change control already provides that check. At four changes, individual trials can exhaust the budget and leave the interaction unconfirmed. Larger sets are halved. When paired splits will not fit, a single group result can direct the next test. Each individual remedy still needs two matching passes. Extra budget can fund a complementary search and joint test. A working single mitigation cannot exclude untested interactions. Contradictory, unstable and unresolved searches end without a diagnosis. The model cannot authorize repairs.
 
 ## Connect a shop and a planner
 
