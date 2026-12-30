@@ -1,5 +1,23 @@
 # Whodunit engineering report
 
+## Changes since the final validation
+
+These changes were made after the live evidence below was recorded. They pass the offline tests listed here. **They have not been deployed or run on Fly yet.** Rerun the live checks before quoting them as live results.
+
+| Change | Checked how |
+| --- | --- |
+| Complaints are accepted by buying words, even when email, login or a newsletter plugin is mentioned | [Unit tests](tests/test_scope.py) with accepted and refused examples |
+| The coupon or product the owner names is tested, explained or called out | [Unit tests](tests/test_named.py). The lookup in [catalog.php](lab/catalog.php) also ran against WooCommerce 11.4.1 on WordPress 7.2 and PHP 8.3 with valid, missing, expired, used-up, restricted and minimum-spend coupons, and unpublished, unpriced, out-of-stock and variable products. That was a local shop without the browser checkout. |
+| A failed control no longer hides a broken shop. The latest shop is still tested | [Unit tests](tests/test_detective.py) |
+| The model extracts details and ranks suspects from [clues](clues.py) | [Unit tests](tests/test_planner.py) with valid, invented and hostile replies. No live model call was made. |
+| With four changes, a confirmed prime suspect ends the search in 8 attempts instead of 12 | [Unit tests](tests/test_detective.py) and the selector benchmark below |
+| A PHP fatal error in one plugin is tested before a large batch is split | [Unit tests](tests/test_clues.py), including a misleading log for each of eight culprits |
+| Trial summaries work up to 36 attempts | [Unit tests](tests/test_planner.py) |
+| A board refresh can no longer make a scheduled patrol fail to start | [Unit test](tests/test_lock.py) of the shared read lock |
+| Detective board with suspect cards and side-by-side recordings | [Node tests](tests/board.test.js) and Chrome at 1440 and 390 pixels |
+
+The benchmark files for the current selector were regenerated. Every verdict stayed the same. Only attempt counts for 3, 4, 8 and 16 changes moved.
+
 ## Final validation
 
 Reviewed 30 December 2026 from [dc3dcbc](https://github.com/kittu181707/Whodunit/commit/dc3dcbc), after the requested df76feb baseline. [fd98fce](https://github.com/kittu181707/Whodunit/commit/fd98fce) covers the selector, file comparison and live research runner. [79d1a3b](https://github.com/kittu181707/Whodunit/commit/79d1a3b) covers owner controls, supervision, importer, alerts and conversations. [5a1e409](https://github.com/kittu181707/Whodunit/commit/5a1e409) covers older references, the generated build test and delivery evidence. The older results below describe earlier revisions. The following classifications apply to the private demo.
@@ -18,7 +36,7 @@ Reviewed 30 December 2026 from [dc3dcbc](https://github.com/kittu181707/Whodunit
 | 8. Authorized onboarding | Partially implemented | [WordPress UI](tests/live_wp_admin.py), [software verification](onboarding.py) and [reconstructed checkout](docs/validation/export.txt) passed on authorized staging. Package review and transfer remain operator tasks. |
 | 9. Persistent companion | Verified | [Conversation logic](companion.py) and [private API](server.py) recovered verified repair history and a linked order answer after an agent service restart. Bounded topics and local persistence only. |
 | 10. Regression and live verification | Partially implemented | Windows, Linux, Chromium, mobile widths, native connectors and restoration ran. A real new approval through the desktop app and full host failure were not exercised. |
-| 11. Reproducible report | Verified | This section, [README](README.md#validation-at-a-glance), [operator guide](docs/operator.md) and [evidence](docs/validation) separate live, generated and offline observations. |
+| 11. Reproducible report | Verified | This section, [README](README.md), [operator guide](docs/operator.md) and [evidence](docs/validation) separate live, generated and offline observations. |
 
 ### Owner access and recovery
 
@@ -55,7 +73,7 @@ The [same driver](ops/compare_search.py) ran against the old checkout and curren
 | Original 106 single faults, excluding 2 and 4 | 34 exact, 72 inconclusive | 42 exact, 64 inconclusive | 106 exact, 0 inconclusive |
 | Attempts for those 106 | 1,238 | 1,222 | 1,786 |
 | 151 pair interactions, 3, 8 and 16 changes | 3 exact, 92 partial, 56 inconclusive | 3 exact, 148 partial | 151 exact |
-| Attempts for interactions | 1,780 | 1,652 | 3,748 |
+| Attempts for interactions | 1,780 | 1,652 | 3,737 |
 | 151 independent pairs | 151 inconclusive | 151 inconclusive | 151 inconclusive |
 | 8 intermittent latest results | 8 inconclusive | 8 inconclusive | 8 inconclusive |
 | 8 cases capped at 4 attempts | 8 inconclusive | 8 inconclusive | 8 inconclusive |
@@ -95,7 +113,7 @@ The implementation started from commit 24afe3f. Commit e7548aa introduced the de
 
 ## Reproduction on an authorized test store
 
-Use the three private Sprites and the provisioning instructions in [README](README.md). The store uses fictional customers and COD. Keep all unrelated traffic and background updates paused during a repair. The original shop used for this run is Paper Trail Supply, an original WooCommerce storefront. It is separate from any third-party merchant.
+Use the three private Sprites and the provisioning instructions in the [setup guide](docs/setup.md). The store uses fictional customers and COD. Keep all unrelated traffic and background updates paused during a repair. The original shop used for this run is Paper Trail Supply, an original WooCommerce storefront. It is separate from any third-party merchant.
 
 1. Put the demo directory at ~/whodunit/showcase/demo on the disposable store. Copy demo/paper-house and demo/guest-offers into its wp-content/plugins while absent. Activate both using WP-CLI. Set the paper_house_hostname option to the Sprite's private URL hostname. From the store app directory run `PYTHONPATH=. python3 ../showcase/demo/pair_host.py "$PRIVATE_HOST"` once with the exact private hostname so WordPress builds external asset links before plugin loading. Keep the database home and siteurl values on loopback for the lab. Pair the agent URL setting with this store and check the board's connected URL. Deployment of agent and store code alone never installs a fault.
 2. Use Back up and check now and confirm the latest unmodified checkout passes twice. Inspect the private Box check and trial receipts. Open the store at desktop and mobile widths. The CSS artwork illustrates the stationery collection. Product names, stock, links, cart and prices come from WooCommerce.
