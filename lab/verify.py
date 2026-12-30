@@ -20,13 +20,18 @@ GUEST = {
 }
 
 
+def lookup(wanted=None):
+    """Ask WooCommerce for a cart, honoring any coupon or product the owner named."""
+    command = ["wp", "eval-file", str(HERE / "catalog.php"), GUEST["email"]]
+    if wanted:
+        command.append(json.dumps(wanted))
+    data = subprocess.check_output(command, cwd=HERE.parent / "site", timeout=45)
+    answer = json.loads(data)
+    return answer if wanted else {"selection": answer}
+
+
 def discover():
-    data = subprocess.check_output(
-        ["wp", "eval-file", str(HERE / "catalog.php"), GUEST["email"]],
-        cwd=HERE.parent / "site",
-        timeout=45,
-    )
-    choice = json.loads(data)
+    choice = lookup()["selection"]
     return checked_choice(choice) if choice is not None else None
 
 
@@ -123,8 +128,26 @@ def checkout(page, choice, expected, result):
 
 def verify(config):
     baseline = config.get("baseline")
-    choice = checked_choice(baseline["selection"]) if baseline else discover()
-    if choice is None:
+    found = (
+        {"selection": baseline["selection"]}
+        if baseline
+        else lookup(config.get("wanted"))
+    )
+    if "reason" in found:
+        print(
+            json.dumps(
+                {
+                    "outcome": "explained",
+                    "step": "Select product",
+                    "steps": [],
+                    "reason": found["reason"],
+                    "conclusive": found["conclusive"],
+                }
+            )
+        )
+        return
+    choice = found["selection"] and checked_choice(found["selection"])
+    if not choice:
         print(
             json.dumps(
                 {"outcome": "unavailable", "step": "Select product", "steps": []}
@@ -133,6 +156,8 @@ def verify(config):
         return
     expected = checked_totals(choice, baseline["totals"]) if baseline else None
     result = {"selection": choice, "steps": [], "outcome": "error", "totals": {}}
+    if "named" in found:
+        result["named"] = found["named"]
     with sync_playwright() as p:
         browser = p.chromium.launch()
         ctx = browser.new_context(

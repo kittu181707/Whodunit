@@ -165,8 +165,8 @@ class Checkout(unittest.TestCase):
         case = {"source": "owner", "complaint": "My coupon was rejected", "runs": []}
         planner = Mock(events=[], name="test")
         planner.name = "test"
-        planner.classify.return_value = "coupon"
-        planner.choose.side_effect = lambda keys, *_: keys[0]
+        planner.read.return_value = {"about": "coupon", "coupon": None, "product": None}
+        planner.rank.side_effect = lambda cards, step: list(cards)
         investigate(
             case, snapshot("1"), snapshot("2"), planner, set(), play, lambda: None
         )

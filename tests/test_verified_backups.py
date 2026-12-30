@@ -48,7 +48,7 @@ def check(box, outcome="pass", case_id="20261231T080000Z-abcd", requested=None):
     planner.name = "Scripted verifier"
     play = Mock(return_value=browser() | {"outcome": outcome})
     investigate(case, good, current, planner, set(), play, lambda: None)
-    planner.classify.assert_not_called()
+    planner.read.assert_not_called()
     with tempfile.TemporaryDirectory() as folder:
         casebook.archive(box, case, Path(folder), lambda: None)
     return case
@@ -210,7 +210,7 @@ class VerifiedBackups(unittest.TestCase):
         with (
             tempfile.TemporaryDirectory() as root,
             patch.object(casebook, "HOME", Path(root)),
-            patch.object(casebook, "exclusive", nullcontext),
+            patch.object(casebook, "exclusive", lambda wait=0: nullcontext()),
             patch.object(casebook, "capture", side_effect=RuntimeError("not ready")),
             patch.object(casebook, "read_pair") as pair,
             patch.object(casebook, "trial") as trial,

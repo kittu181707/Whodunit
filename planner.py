@@ -1,11 +1,26 @@
-"""Model output is prose or one validated choice. No generated commands."""
+"""The model reads complaints and ranks suspects. Its answers are checked, never executed."""
 
 import json
 import re
 from pathlib import Path
 
 from gateway import base, call, connections
+from scope import coupon_code
 
+COUPON_WORDS = re.compile(
+    r"discount|coupon|voucher|promo|\bcode\b|price|total", re.IGNORECASE
+)
+ORDER_WORDS = re.compile(
+    r"checkout|payment|paying|\bpay\b|order|cart|purchase|\bbuy", re.IGNORECASE
+)
+MAX_ATTEMPTS = 36
+# Words a model may return that are not a product or a code.
+GENERIC = re.compile(
+    r"(?:the|my|our|a|an|any|all|every)?\s*(?:check\s?out|coupons?|discounts?|codes?|vouchers?|promos?|"
+    r"products?|items?|orders?|carts?|baskets?|stores?|shops?|website|site|page|payments?|customers?|"
+    r"guests?|plugins?|none|null|unknown|anything|everything|n/?a)",
+    re.IGNORECASE,
+)
 MODEL = Path(__file__).resolve().parents[1] / "qwen.gguf"
 
 
@@ -126,59 +141,107 @@ class Planner:
             self.events.append("Local inference unavailable.")
         return None
 
-    def classify(self, text):
+    def read(self, text):
+        """What the owner reported. A quoted detail must appear in their own words."""
         answer = self.ask(
-            "Classify the final example by topic. Use coupon only for discounts, vouchers, promo codes or incorrect prices. Otherwise use checkout.",
-            [
-                {"complaint": "The discount code is rejected", "label": "coupon"},
-                {"complaint": "Orders won't go through", "label": "checkout"},
-                {"complaint": "My total is wrong", "label": "coupon"},
-                {"complaint": "Payment failed", "label": "checkout"},
-                {"complaint": text},
-            ],
-            ["coupon", "checkout"],
+            "Read the shop owner's complaint. Reply with one JSON object and nothing else: "
+            '{"about":"coupon" or "checkout","coupon":the exact coupon code they wrote or null,'
+            '"product":the exact product name they wrote or null}. '
+            "Copy their spelling. Never guess a missing detail.",
+            {"complaint": text},
         )
-        discount = re.search(
-            r"discount|coupon|voucher|promo|code|price|total|\b(?=[a-z0-9]*\d)[a-z][a-z0-9]{3,}\b",
-            text,
-            re.IGNORECASE,
-        )
-        order = re.search(
-            r"checkout|payment|paying|order|cart|purchase|buy", text, re.IGNORECASE
-        )
-        if answer == "coupon" and order and not discount:
-            self.events.append(
-                "Order wording overrode an ambiguous coupon classification."
-            )
-            return "checkout"
-        if answer == "checkout" and discount:
-            self.events.append("Discount wording identified a coupon complaint.")
-            return "coupon"
-        if answer:
-            self.events.append("Model selected the " + answer + " test.")
-            return answer
-        self.events.append("Used keyword routing.")
-        return "coupon" if discount else "checkout"
+        try:
+            body = json.loads(re.search(r"\{.*\}", answer or "", re.DOTALL).group(0))
+            if not isinstance(body, dict):
+                body = {}
+        except (AttributeError, ValueError):
+            body = {}
 
-    def choose(self, allowed, observations, history):
-        # Opaque IDs keep even adversarial filenames out of the prompt.
-        opts = [k for k in allowed if k in history] or allowed
-        answer = self.ask(
-            "Pick a remaining plugin ID to revert in the lab. A pass after a single change implicates that update. A failure suggests another cause. Check past convictions first.",
-            {"previous": observations, "past_convictions": history, "available": opts},
-            opts,
-        )
-        choice = answer if answer in opts else opts[0]
+        def quoted(key):
+            value = body.get(key)
+            if not isinstance(value, str) or not 3 <= len(value.strip()) <= 60:
+                return None
+            value = value.strip()
+            if value.casefold() not in text.casefold() or GENERIC.fullmatch(value):
+                return None
+            return value
+
+        about = body.get("about")
+        code = coupon_code(text)
+        discount = bool(COUPON_WORDS.search(text) or code)
+        if about not in ("coupon", "checkout"):
+            about = "coupon" if discount else "checkout"
+        elif about == "checkout" and discount:
+            about = "coupon"
+        elif about == "coupon" and ORDER_WORDS.search(text) and not discount:
+            about = "checkout"
+        found = {
+            "about": about,
+            "coupon": code or quoted("coupon"),
+            "product": quoted("product"),
+        }
+        if found["product"] and found["product"] == found["coupon"]:
+            found["product"] = None
+        details = [f"{k} {found[k]}" for k in ("coupon", "product") if found[k]]
         self.events.append(
-            ("Model selected " if answer in opts else "Defaulted to ")
-            + choice
-            + (
-                " because of a past conviction in Box."
-                if choice in history
-                else " to isolate its effect."
+            ("The model read this as a " if body else "Keywords marked this as a ")
+            + about
+            + " problem"
+            + (" naming " + " and ".join(details) if details else "")
+            + "."
+        )
+        return found
+
+    def rank(self, cards, step):
+        """Order suspects. This changes which experiment runs first, never the verdict."""
+        order = sorted(cards, key=lambda c: (-c.get("score", 0), int(c["id"][1:])))
+        if len(order) < 2:
+            return order
+        # Opaque IDs and WooCommerce hook names only. No plugin names, paths, code or logs.
+        answer = self.ask(
+            "Rank the plugin changes by how likely each one caused the failed checkout step. "
+            "Reply with every id, most likely first, separated by commas, and nothing else.",
+            {
+                "failed_step": step,
+                "suspects": [
+                    {
+                        "id": c["id"],
+                        "change": c.get("change", "updated"),
+                        "past_conviction": bool(c.get("prior")),
+                        **c.get("clue", {}),
+                    }
+                    for c in order[:16]
+                ],
+            },
+        )
+        by_id = {c["id"]: c for c in order}
+        picked = [
+            i
+            for i in dict.fromkeys(re.findall(r"\bP\d+\b", answer or ""))
+            if i in by_id
+        ]
+        if picked:
+            order = [by_id[i] for i in picked] + [
+                c for c in order if c["id"] not in picked
+            ]
+        # A past conviction or a crash in the log outranks any opinion.
+        order.sort(
+            key=lambda c: (
+                not c.get("prior"),
+                not c.get("clue", {}).get("fatal"),
             )
         )
-        return choice
+        first = order[0]
+        self.events.append(
+            f"{first['id']} is tested first because of a past conviction in Box."
+            if first.get("prior")
+            else f"{first['id']} is tested first because its code crashed in the PHP log."
+            if first.get("clue", {}).get("fatal")
+            else f"The model ranked {first['id']} as the prime suspect."
+            if picked
+            else f"The change evidence ranked {first['id']} first."
+        )
+        return order
 
     def report(self, facts):
         """Use counted observations only. A model can confuse attempts with failures."""
@@ -188,7 +251,7 @@ class Planner:
         if not all(type(n) is int and n >= 0 for n in counts):
             return None
         total, passed, failed = counts
-        if not 2 <= failed <= total <= 12 or passed + failed > total:
+        if not 2 <= failed <= total <= MAX_ATTEMPTS or passed + failed > total:
             return None
         text = f"Of {total} lab attempts, {passed} passed and {failed} failed."
         if total > passed + failed:

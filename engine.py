@@ -53,7 +53,7 @@ def remote(*args):
     return r["stdout"]
 
 
-def load(snapshot, good, swap, kind, baseline):
+def load(snapshot, good, swap, kind, baseline, wanted=None):
     start = time.monotonic()
     # Wake a suspended lab before requesting a destructive checkpoint restore.
     remote("/bin/true")
@@ -73,7 +73,7 @@ def load(snapshot, good, swap, kind, baseline):
     inventory = json.loads(
         remote(PY, "-c", (Path(__file__).parent / "lab/trees.py").read_text())
     )
-    data = bundle(snapshot, good, swap, kind, baseline, inventory)
+    data = bundle(snapshot, good, swap, kind, baseline, inventory, wanted)
     if len(data) > 36_000_000:
         raise ValueError("Bundle too large for the time budget")
     print("v1 restored", restored, "seconds, sending", len(data), "bytes", flush=True)
@@ -101,6 +101,30 @@ def validate_result(r, baseline):
         and r.get("steps") == []
     ):
         return {"outcome": "unavailable", "step": "Select product", "steps": []}
+    if r.get("outcome") == "explained" and baseline is None:
+        reason = r.get("reason")
+        if (
+            r.get("step") != "Select product"
+            or r.get("steps") != []
+            or not isinstance(reason, str)
+            or not 0 < len(reason.strip()) <= 400
+            or type(r.get("conclusive")) is not bool
+        ):
+            raise ValueError("Unknown explanation")
+        return {
+            "outcome": "explained",
+            "step": "Select product",
+            "steps": [],
+            "reason": " ".join(reason.split()),
+            "conclusive": r["conclusive"],
+        }
+    named = r.get("named")
+    if named is not None and (
+        not isinstance(named, dict)
+        or set(named) != {"coupon", "product"}
+        or not all(type(v) is bool for v in named.values())
+    ):
+        raise ValueError("Unknown catalog reply")
     selection = checked_choice(r.get("selection"))
     if baseline and selection != baseline["selection"]:
         raise ValueError("The lab changed the selected cart")
@@ -127,14 +151,14 @@ def validate_result(r, baseline):
         raise ValueError("Unexpected failure step")
     return {
         k: r[k]
-        for k in ("steps", "outcome", "step", "total", "totals", "selection")
+        for k in ("steps", "outcome", "step", "total", "totals", "selection", "named")
         if k in r
     }
 
 
 def verify(output, baseline):
     r = validate_result(json.loads(remote(PY, RUN + "/verify.py")), baseline)
-    if r["outcome"] == "unavailable":
+    if r["outcome"] in ("unavailable", "explained"):
         return r
     output.mkdir(parents=True, exist_ok=True)
     for name in ("checkout.png", "checkout.webm", "php.log"):
@@ -157,9 +181,9 @@ def verify(output, baseline):
     return r
 
 
-def trial(snapshot, good, swap, kind, output, baseline=None):
+def trial(snapshot, good, swap, kind, output, baseline=None, wanted=None):
     start = time.monotonic()
-    restored = load(snapshot, good, swap, kind, baseline)
+    restored = load(snapshot, good, swap, kind, baseline, wanted)
     result = verify(output, baseline)
     result.update(restore_s=restored, seconds=round(time.monotonic() - start, 2))
     print(

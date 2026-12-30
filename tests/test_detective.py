@@ -23,7 +23,7 @@ def snap(version, n):
     )
 
 
-def evaluate(outcome, n=4, patrol=False, history=None):
+def evaluate(outcome, n=4, patrol=False, history=None, log=""):
     p = Planner.__new__(Planner)
     p.events = []
     p.name = "unit test"
@@ -49,7 +49,16 @@ def evaluate(outcome, n=4, patrol=False, history=None):
             "step": "Check total" if result == "fail" else "Place order",
         }
 
-    investigate(case, good, latest, p, history or set(), run, lambda: None)
+    investigate(
+        case,
+        good,
+        latest,
+        p,
+        history or set(),
+        run,
+        lambda: None,
+        php_log=lambda number: log,
+    )
     return case
 
 
@@ -72,16 +81,59 @@ class VerdictTest(unittest.TestCase):
                             [a["slug"] for a in c["cards"] if a["status"] == "guilty"],
                             list(group),
                         )
-                        extra = 2 if count == 3 and size == 2 else 0
-                        self.assertEqual(len(c["runs"]), 4 + count * 2 + extra)
-                        if extra:
+                        self.assertLessEqual(len(c["runs"]), 12)
+                        self.assertTrue(all(r["backup"] == "2" for r in c["runs"]))
+                        for remedy in c["validated_alternatives"]:
+                            self.assertEqual(len(remedy["trials"]), 2)
+                        if size == 2 and count == 3:
                             self.assertTrue(c["interaction_verified"])
-                            for r in c["runs"][-2:]:
-                                self.assertEqual(set(r["reverted"]), set(group))
-                        elif size == 2:
-                            self.assertFalse(c["interaction_verified"])
+                        elif size == 2 and not c["interaction_verified"]:
                             self.assertIn("unconfirmed", c["detail"])
-                        self.assertTrue(all(r["backup"] == "2" for r in c["runs"][2:]))
+
+    def test_good_ranking_saves_checkouts(self):
+        def blame(slug):
+            return lambda latest, swap, num: (
+                "fail" if latest and slug not in swap else "pass"
+            )
+
+        first = evaluate(blame("p1"))
+        self.assertEqual(len(first["runs"]), 8)
+        self.assertEqual(first["runs"][-1]["config"], "Keep only P1")
+        self.assertEqual(
+            [c["status"] for c in first["cards"]],
+            ["guilty", "cleared", "cleared", "cleared"],
+        )
+        self.assertIn("with this change alone", first["detail"])
+        self.assertEqual(len(evaluate(blame("p4"))["runs"]), 12)
+        # The same culprit costs less once the evidence puts it first.
+        self.assertEqual(len(evaluate(blame("p4"), history={"p4"})["runs"]), 8)
+
+    def test_three_way_conflict_is_never_pinned_on_two(self):
+        for count in (3, 4):
+            for trio in itertools.combinations(
+                [f"p{i}" for i in range(1, count + 1)], 3
+            ):
+                c = evaluate(
+                    lambda latest, swap, num, g=trio: (
+                        "fail" if latest and set(g).isdisjoint(swap) else "pass"
+                    ),
+                    count,
+                )
+                self.assertFalse(c.get("interaction_verified"), (trio, c["detail"]))
+
+    def test_independent_pairs_are_inconclusive(self):
+        for count in (2, 3, 4):
+            for pair in itertools.combinations(
+                [f"p{i}" for i in range(1, count + 1)], 2
+            ):
+                c = evaluate(
+                    lambda latest, swap, num, g=pair: (
+                        "fail" if latest and not set(g) <= set(swap) else "pass"
+                    ),
+                    count,
+                )
+                self.assertEqual(c["verdict"], "inconclusive")
+                self.assertTrue(all(x["status"] == "unproven" for x in c["cards"]))
 
     def test_flaky(self):
         for n in [2, 4, 6, 8]:
@@ -91,7 +143,21 @@ class VerdictTest(unittest.TestCase):
             self.assertEqual(c["verdict"], "inconclusive")
 
     def test_control_failed(self):
-        self.assertEqual(evaluate(lambda *_: "fail")["verdict"], "could not reproduce")
+        case = evaluate(lambda *_: "fail")
+        self.assertEqual(case["verdict"], "other cause")
+        self.assertEqual(
+            [r["config"] for r in case["runs"]],
+            ["Control", "Control", "Latest", "Latest"],
+        )
+        self.assertIn("undoing every plugin change did not fix it", case["detail"])
+        self.assertTrue(all(c["status"] == "cleared" for c in case["cards"]))
+        self.assertTrue(evaluate(lambda *_: "fail", patrol=True)["opened"])
+
+    def test_old_plugins_fail_but_the_shop_works(self):
+        case = evaluate(lambda latest, *_: "pass" if latest else "fail")
+        self.assertEqual(case["verdict"], "could not reproduce")
+        self.assertIn("as it is now passed", case["detail"])
+        self.assertIn("baseline", case)
 
     def test_healthy_patrol(self):
         case = evaluate(lambda *_: "pass", patrol=True)
@@ -110,7 +176,7 @@ class VerdictTest(unittest.TestCase):
         )
         self.assertTrue(c["opened"])
         self.assertEqual(c["runs"][4]["config"], "Revert P3")
-        self.assertIn("past conviction", c["events"][0])
+        self.assertTrue(any("past conviction" in e for e in c["events"]))
 
     def test_no_valid_single_reversal(self):
         c = evaluate(lambda latest, *_: "fail" if latest else "pass")
@@ -125,4 +191,6 @@ class VerdictTest(unittest.TestCase):
         p = Planner.__new__(Planner)
         p.events = []
         p.ask = lambda *_: "delete everything"
-        self.assertEqual(p.choose(["P1", "P2"], {}, ["P2"]), "P2")
+        cards = [{"id": "P1"}, {"id": "P2", "prior": True}]
+        self.assertEqual([c["id"] for c in p.rank(cards, "Place order")], ["P2", "P1"])
+        self.assertNotIn("delete", " ".join(p.events))

@@ -290,11 +290,13 @@ def compatible(good, current):
     return not unsupported_changes(good, current)
 
 
-def bundle(snapshot, good, swap, kind, baseline=None, installed=None):
+def bundle(snapshot, good, swap, kind, baseline=None, installed=None, wanted=None):
     cfg = {k: snapshot.m[k] for k in ("active", "theme", "wordpress", "php")}
     cfg.update(
         plugins=dict(snapshot.m["plugins"]), kind=kind, baseline=baseline, reuse={}
     )
+    if wanted and not baseline:
+        cfg["wanted"] = wanted
     members = snapshot.members.copy()
     cfg["removed"] = []
     for slug in swap:

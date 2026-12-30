@@ -10,6 +10,8 @@ if (null === WC()->cart) {
 $cart = WC()->cart;
 
 WC()->customer->set_billing_email($args[0]);
+// Optional. What the owner said, as {"text","about","coupon","product"}.
+$wanted = isset($args[1]) ? json_decode($args[1], true, 4, JSON_THROW_ON_ERROR) : null;
 $codes = [];
 if (wc_coupons_enabled()) {
     $ids = get_posts([
@@ -54,9 +56,114 @@ function whodunit_items() {
     } while ($page <= $batch->max_num_pages);
 }
 
-function whodunit_select_item($cart, $codes) {
+/** Stop with a plain reason. Never test a different coupon or product silently. */
+function whodunit_explain($reason, $conclusive = true) {
+    WC()->cart->empty_cart(false);
+    echo wp_json_encode(['reason' => mb_substr(whodunit_text($reason), 0, 380), 'conclusive' => $conclusive]);
+    exit;
+}
+
+function whodunit_says($text, $phrase) {
+    return mb_strlen($phrase) > 2 &&
+        preg_match('/(?<![\p{L}\p{N}_-])' . preg_quote($phrase, '/') . '(?![\p{L}\p{N}_-])/iu', $text);
+}
+
+function whodunit_notice() {
+    $notices = wc_get_notices('error');
+    return $notices ? whodunit_text(end($notices)['notice']) : '';
+}
+
+/** The published coupon the owner named, a code that does not exist, or nothing. */
+function whodunit_named_coupon($wanted, $is_product) {
+    $found = '';
+    // A code called "checkout" or "discount" would match almost every complaint.
+    $common = ['checkout', 'coupon', 'coupons', 'discount', 'order', 'orders', 'payment', 'cart', 'code',
+        'price', 'total', 'guest', 'customers', 'customer', 'the', 'shop', 'store', 'free', 'off', 'sale'];
+    foreach (get_posts(['post_type' => 'shop_coupon', 'post_status' => 'publish', 'numberposts' => -1,
+        'fields' => 'ids']) as $id) {
+        $code = (new WC_Coupon($id))->get_code();
+        $asked = $wanted['coupon'] && wc_strtolower($code) === wc_strtolower($wanted['coupon']);
+        if ($asked) {
+            return $code;
+        }
+        if (!in_array(wc_strtolower($code), $common, true) && whodunit_says($wanted['text'], $code) &&
+            mb_strlen($code) > mb_strlen($found)) {
+            $found = $code;
+        }
+    }
+    if ($found || !$wanted['coupon'] || $is_product) {
+        return $found;
+    }
+    if ($wanted['about'] === 'coupon') {
+        whodunit_explain("There is no published coupon called {$wanted['coupon']} in the latest backup.");
+    }
+    return '';
+}
+
+/** Coupon settings that make WooCommerce refuse it, whatever the plugins do. */
+function whodunit_check_coupon($code, $shown) {
+    $coupon = new WC_Coupon($code);
+    if (!wc_coupons_enabled()) {
+        whodunit_explain("Coupons are turned off in the store settings, so $shown cannot be used.");
+    }
+    $expires = $coupon->get_date_expires();
+    if ($expires && $expires->getTimestamp() < time()) {
+        whodunit_explain("Coupon $shown expired on " . $expires->date('j F Y') . '.');
+    }
+    if ($coupon->get_usage_limit() && $coupon->get_usage_count() >= $coupon->get_usage_limit()) {
+        whodunit_explain("Coupon $shown has reached its limit of {$coupon->get_usage_limit()} uses.");
+    }
+    if ($coupon->get_email_restrictions()) {
+        whodunit_explain("Coupon $shown only works for specific email addresses. The lab guest is not one of them.", false);
+    }
+}
+
+/** Products the owner named. An empty list means no product was named. */
+function whodunit_named_products($wanted) {
+    $exact = $partial = [];
+    foreach (get_posts(['post_type' => 'product', 'numberposts' => -1, 'fields' => 'ids',
+        'post_status' => ['publish', 'draft', 'pending', 'private']]) as $id) {
+        $name = whodunit_text(get_the_title($id));
+        if (whodunit_says($wanted['text'], $name)) {
+            $exact[mb_strlen($name)][] = $id;
+        } elseif (($wanted['product'] && whodunit_says($name, $wanted['product'])) ||
+            ($wanted['coupon'] && whodunit_says($name, $wanted['coupon']))) {
+            $partial[] = $id;
+        }
+    }
+    krsort($exact);
+    return $exact ? reset($exact) : $partial;
+}
+
+/** Named products that a guest can buy now. Explains the first problem if there are none. */
+function whodunit_check_products($ids) {
+    $usable = [];
+    $problem = '';
+    foreach ($ids as $id) {
+        $product = wc_get_product($id);
+        $name = whodunit_text($product->get_name());
+        if ($product->get_status() !== 'publish') {
+            $problem = $problem ?: "$name is not published, so customers cannot buy it.";
+        } elseif (!$product->is_in_stock() || !$product->has_enough_stock(1)) {
+            $problem = $problem ?: "$name is out of stock in the latest backup.";
+        } elseif (!$product->is_purchasable()) {
+            $problem = $problem ?: "$name cannot be purchased. Check that it has a price.";
+        } else {
+            $usable[] = $id;
+        }
+    }
+    if (!$usable) {
+        whodunit_explain($problem);
+    }
+    return $usable;
+}
+
+function whodunit_select_item($cart, $codes, $only = []) {
     $fallback = null;
     foreach (whodunit_items() as $product) {
+        if ($only && !in_array($product->get_parent_id() ?: $product->get_id(), $only, true)) {
+            continue;
+        }
         if ($product->get_status() !== 'publish' || !$product->is_purchasable() ||
             !$product->is_in_stock() || !$product->has_enough_stock(1) ||
             $product->get_min_purchase_quantity() > 1 || post_password_required($product->get_id())) {
@@ -98,6 +205,47 @@ function whodunit_select_item($cart, $codes) {
     return $fallback;
 }
 
-$selection = whodunit_select_item($cart, $codes);
+if ($wanted === null) {
+    $selection = whodunit_select_item($cart, $codes);
+    $cart->empty_cart(false);
+    echo wp_json_encode($selection);
+    return;
+}
+
+$products = whodunit_named_products($wanted);
+// "iphone15" can look like a coupon code. A product match wins.
+$is_product = (bool) array_filter($products, fn($id) =>
+    whodunit_says(whodunit_text(get_the_title($id)), (string) $wanted['coupon']));
+$code = whodunit_named_coupon($wanted, $is_product);
+if ($code) {
+    // Codes are stored in lower case. Repeat the owner's own spelling.
+    $shown = $wanted['coupon'] && wc_strtolower($wanted['coupon']) === wc_strtolower($code) ? $wanted['coupon'] : $code;
+    whodunit_check_coupon($code, $shown);
+    $codes = [$code];
+} elseif ($wanted['about'] === 'coupon' && !wc_coupons_enabled()) {
+    whodunit_explain('Coupons are turned off in the store settings.');
+}
+$only = $products ? whodunit_check_products($products) : [];
+$selection = whodunit_select_item($cart, $codes, $only);
+if ($code && (!$selection || $selection['coupon'] === null)) {
+    // Ask WooCommerce itself why, using the named product or the last one tried.
+    if ($selection) {
+        $cart->empty_cart(false);
+        $cart->add_to_cart($selection['product'], 1);
+        wc_clear_notices();
+        $cart->apply_coupon($code);
+    }
+    $why = whodunit_notice();
+    whodunit_explain("Coupon $shown gives no discount on " .
+        ($only && $selection ? "one {$selection['name']}" : 'a single item') . ' in a guest cart.' .
+        ($why ? ' WooCommerce says: ' . $why : ' Check its amount and product rules.'), false);
+}
+if ($only && !$selection) {
+    whodunit_explain('A guest could not add ' . whodunit_text(get_the_title($only[0])) . ' to the cart. ' .
+        whodunit_notice(), false);
+}
 $cart->empty_cart(false);
-echo wp_json_encode($selection);
+echo wp_json_encode([
+    'selection' => $selection,
+    'named' => ['coupon' => (bool) $code, 'product' => (bool) $only],
+]);

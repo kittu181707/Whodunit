@@ -23,9 +23,12 @@ class Connector(unittest.TestCase):
             planner = Planner()
             for model in ("a/one", "b/two"):
                 call.return_value = json.dumps(
-                    {"model": model, "choices": [{"message": {"content": "coupon"}}]}
+                    {
+                        "model": model,
+                        "choices": [{"message": {"content": '{"about": "coupon"}'}}],
+                    }
                 )
-                self.assertEqual(planner.classify("discount failed"), "coupon")
+                self.assertEqual(planner.read("discount failed")["about"], "coupon")
                 url, body = call.call_args.args
                 self.assertEqual(
                     url, self.row["gateway_base_url"] + "/api/v1/chat/completions"

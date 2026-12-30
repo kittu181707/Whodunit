@@ -66,7 +66,7 @@ class Additions(unittest.TestCase):
     def test_added_can_be_implicated(self):
         good, current = pair()
         planner = Mock(events=[])
-        planner.choose.side_effect = lambda choices, *_: choices[0]
+        planner.rank.side_effect = lambda cards, step: list(cards)
         case = {"source": "nightly", "runs": []}
 
         def play(s, g, swap, *args):

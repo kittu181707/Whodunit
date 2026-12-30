@@ -15,6 +15,13 @@ class ScopeTests(unittest.TestCase):
             "email after checkout",
             "coupon newsletter",
             "Something broke",
+            "my images are broken",
+            "Order confirmation emails are not sent",
+            "The discount newsletter isn't sending",
+            "Checkout logo is the wrong color",
+            "Refund payment failed",
+            "PHP8 not working",
+            "In order to change the blog I need help",
             "test https://example.com/checkout",
         ]:
             with patch("casebook.capture") as capture, self.assertRaises(ValueError):
@@ -28,6 +35,19 @@ class ScopeTests(unittest.TestCase):
             "I can't place an order",
             "payment failed",
             "Orders won't go through",
+            "Customers can't buy anything",
+            "Customers can’t buy anything",
+            "Nobody can order since last night",
+            "People cannot pay",
+            "I can't complete my purchase",
+            "SAVE10 is not working",
+            "save10 rejected",
+            "Add to cart does not work",
+            "Checkout broke after I updated the newsletter plugin",
+            "Checkout fails after entering email",
+            "Payment page shows an error after login",
+            "Checkout layout is broken and customers can't pay",
+            "Checkout keeps failing, no confirmation email",
         ]:
             self.assertIsNone(preflight(text))
 
@@ -42,7 +62,7 @@ class ScopeTests(unittest.TestCase):
         for label in ["WordPress", "PHP", "theme", "removed plugin p3"]:
             self.assertIn(label, case["detail"])
         play.assert_not_called()
-        planner.classify.assert_not_called()
+        planner.read.assert_not_called()
 
     def test_unsupported_direct(self):
         case = {"source": "owner", "complaint": "my account is broken", "runs": []}

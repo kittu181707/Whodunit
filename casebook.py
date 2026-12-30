@@ -85,13 +85,35 @@ def archive(box, case, folder, save):
 
 
 @contextmanager
-def exclusive():
+def exclusive(wait=0):
+    """One writer. A short wait keeps a passing board refresh from failing a patrol."""
+    import fcntl
+
+    HOME.mkdir(exist_ok=True, parents=True)
+    deadline = time.monotonic() + wait
+    with (HOME / ".lock").open("a") as f:
+        while True:
+            try:
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.1)
+        yield
+
+
+def writing():
+    """Whether a case is being written. Readers share the lock with each other."""
     import fcntl
 
     HOME.mkdir(exist_ok=True, parents=True)
     with (HOME / ".lock").open("a") as f:
-        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        yield
+        try:
+            fcntl.flock(f, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return True
+    return False
 
 
 def identify(good, current):
@@ -189,7 +211,7 @@ def execute(text, nightly=False, started=None, *, fresh=False, scenario=None):
 
         origin = validate(scenario[0], scenario[2])
     budget = attempt_budget()
-    with exclusive():
+    with exclusive(wait=2):
         t = stamp()
         token = t.strftime("%Y%m%dT%H%M%SZ-") + secrets.token_hex(2)
         folder = HOME / token
@@ -225,7 +247,18 @@ def execute(text, nightly=False, started=None, *, fresh=False, scenario=None):
             started(token)
 
         def play(s, g, swap, kind, n, baseline):
-            return trial(s, g, swap, kind, folder / str(n), baseline)
+            # The first checkout honors the coupon or product the owner named.
+            return trial(
+                s, g, swap, kind, folder / str(n), baseline, case.get("wanted")
+            )
+
+        def php_log(n):
+            path = folder / str(n) / "php.log"
+            return (
+                path.read_text(encoding="utf-8", errors="replace")
+                if path.is_file()
+                else ""
+            )
 
         try:
             clock = time.monotonic()
@@ -252,7 +285,15 @@ def execute(text, nightly=False, started=None, *, fresh=False, scenario=None):
                 case["previous_incident"] = previous_incident(HOME, case)
             planner = Planner()
             investigate(
-                case, good, current, planner, past(box), play, save, budget=budget
+                case,
+                good,
+                current,
+                planner,
+                past(box),
+                play,
+                save,
+                budget=budget,
+                php_log=php_log,
             )
             group_alert(case, HOME)
             case["elapsed_s"] = round(time.monotonic() - clock, 2)

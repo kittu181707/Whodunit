@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from casebook import attempt_budget, exclusive, execute
+from casebook import attempt_budget, execute, writing
 from companion import PRIVATE, health, remember
 from detective import MAX_ATTEMPTS
 from engine import HOME
@@ -74,13 +74,7 @@ def cases(*, full=False, include=None):
     reports = []
     patrol = None
     running = False
-    active_writer = False
-    if not READONLY:
-        try:
-            with exclusive():
-                pass
-        except BlockingIOError:
-            active_writer = True
+    active_writer = not READONLY and writing()
     for path in sorted(DATA.glob("*/report.json"), reverse=True):
         if not ID.fullmatch(path.parent.name) or (path.parent / "invalid.txt").exists():
             continue
