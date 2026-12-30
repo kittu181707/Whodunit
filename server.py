@@ -60,6 +60,9 @@ def cases():
         if not ID.fullmatch(path.parent.name) or (path.parent / "invalid.txt").exists():
             continue
         case = json.loads(path.read_text(encoding="utf-8"))
+        receipt = path.with_name("repair.json")
+        if receipt.is_file():
+            case["repair"] = json.loads(receipt.read_text(encoding="utf-8"))
         if case["stage"] not in ("Complete", "Archive pending", "Interrupted"):
             if active_writer:
                 running = True
@@ -139,7 +142,9 @@ def launch(request: Request, complaint: str, fresh=False):
     authorize(request)
     if len(complaint) < 3:
         raise HTTPException(422, "Enter a checkout complaint.")
-    if re.search(r"@|\bsk-[\w-]+|\d{7,}|\b(password|secret|token)\b", complaint, re.IGNORECASE):
+    if re.search(
+        r"@|\bsk-[\w-]+|\d{7,}|\b(password|secret|token)\b", complaint, re.IGNORECASE
+    ):
         raise HTTPException(
             422, "Remove credentials and customer information before filing a case."
         )

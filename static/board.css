@@ -1014,3 +1014,15 @@ video {
 #tools button {
   padding: 12px 16px;
 }
+
+.notes .row {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.notes small {
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.notes p {
+  overflow-wrap: anywhere;
+}

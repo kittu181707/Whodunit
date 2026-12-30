@@ -33,7 +33,11 @@ const box = (id, label) =>
 const media = (c, r, file) =>
   "/evidence/" + encodeURIComponent(c.id) + "/" + r.n + "/" + file;
 let state = { cases: [] },
-  selected = null,
+  selected =
+    typeof location !== "undefined" &&
+    /^#\d{8}T\d{6}Z-[0-9a-f]{4}$/.test(location.hash)
+      ? location.hash.slice(1)
+      : null,
   current = null,
   rendered = "",
   timer;
@@ -227,7 +231,8 @@ function report(c) {
   const suspects = c.cards.length
     ? '<div class="section"><h2>Suspect lineup</h2><small>' +
       c.cards.length +
-      ' plugin changes</small></div><div class="lineup">' +
+      (c.cards.length === 1 ? " plugin change" : " plugin changes") +
+      '</small></div><div class="lineup">' +
       c.cards.map((card, i) => portrait(card, i, closed)).join("") +
       "</div>"
     : "";
@@ -305,7 +310,25 @@ function remedies(c) {
           "</p>",
       )
       .join("") +
-    "<p>No store change has been made by this investigation. File replacement requires a separate owner decision in the store operator console. Plugin removals require manual review.</p></div>"
+    (c.repair
+      ? "<p>Operator decision · <b>" +
+        esc(c.repair.phase) +
+        "</b> · " +
+        esc(c.repair.slug) +
+        " → " +
+        esc(c.repair.to) +
+        "</p>" +
+        (c.repair.database_unchanged === true
+          ? "<p>Full database matched the pre-repair snapshot.</p>"
+          : "") +
+        (c.repair.check
+          ? "<p>Post-check · " + esc(c.repair.check) + "</p>"
+          : "") +
+        '<div class="links">' +
+        box(c.repair.folder, "Repair evidence") +
+        "</div>"
+      : "<p>File replacement requires a separate owner decision in the store operator console. Plugin removals require manual review.</p>") +
+    "</div>"
   );
 }
 function answerQuestion(q, c, list) {
@@ -336,6 +359,13 @@ function answerQuestion(q, c, list) {
     return (
       c.runs.map((r) => r.n + ". " + r.config + " · " + r.outcome).join(" ") ||
       "No experiments recorded."
+    );
+  if (/fix|repair|restore|undo/i.test(q) && c.repair)
+    return (
+      c.repair.slug +
+      " · " +
+      c.repair.phase +
+      (c.repair.check ? " · " + c.repair.check : "")
     );
   if (/fix|repair|restore|undo/i.test(q))
     return (
@@ -453,6 +483,7 @@ async function refresh() {
 }
 function moveTo(id) {
   selected = id;
+  if (typeof history !== "undefined") history.replaceState(null, "", "#" + id);
   render();
   window.scrollTo({ top: 0, behavior: "smooth" });
 }

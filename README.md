@@ -1,8 +1,28 @@
 # Whodunit
 
-A small shop can lose orders all night after a plugin update. Rolling back the whole shop can erase new orders. Whodunit replays checkout in an isolated WooCommerce copy, compares changes one at a time and gives the owner a report with recordings. No experiment writes to the store.
+A small shop can lose orders all night after a plugin update. Rolling back the whole shop can erase new orders. Whodunit replays checkout in an isolated WooCommerce copy, tests reversible plugin changes and gives the owner a report with recordings. No experiment writes to the store.
 
-> Your checkout broke last night. By breakfast, the case is solved.
+For small shop owners and their maintainers. Whodunit aims to reproduce the reported failure, test a narrow remedy, and preserve the orders received since the previous backup. See the [engineering report](ENGINEERING.md) for measurements, independent checks and unsupported cases.
+
+```mermaid
+flowchart LR
+  Owner -->|complaint or paired shop URL| Agent
+  Agent -->|fixed backup request| Store
+  Store -->|manifest last| Box
+  Box -->|checked reference and latest| Agent
+  Agent -->|restore v1 before each trial| Lab
+  Lab -->|verifier observations and recordings| Agent
+  Agent -->|evidence and history| Box
+  Agent -->|limited planning choices| OpenRouter
+  Owner -->|reviewed plan via Fly CLI| Store
+```
+
+
+## Private demo results
+
+A deliberate guest-coupon regression on the [WooCommerce storefront](docs/storefront.png) failed twice with the updated plugin. Reverting that plugin alone worked twice in the lab. After approval the operator exchanged the plugin directory on the demo shop. A fresh snapshot passed all four lab checkouts and its full database digest matched. See [the operator guide](ENGINEERING.md#repair-boundary) before preparing a demo repair.
+
+![Whodunit case with six experiments, replay and verified repair](docs/repair.png)
 
 ## What runs where
 
@@ -14,25 +34,31 @@ A small shop can lose orders all night after a plugin update. Rolling back the w
 
 The store sends a SQL dump, a ZIP of plugins and active theme, then a manifest with versions, active plugins, hashes and schema observations to Box. The agent takes the latest complete backup and uses the plugin files from the newest backup that passed checkout twice. It checks file sizes and hashes, rejects unsafe ZIP entries and sends a compressed bundle via the native execution grant. The lab independently checks content hashes before reusing any checkpoint plugin or theme directory. It loads the database and checks runtime versions, plugin versions and activation before visiting the loopback checkout. Every attempt starts with a fresh disk restore. Recordings, screenshots and PHP errors leave the lab before the next restore.
 
-**Back up and check now** requests a single snapshot from the store and checks that exact Box folder and manifest. A failed upload or a missing receipt stops the case. The button is disabled during another investigation and in offline review. Complaints and nightly checks still use existing backups.
+**Back up and check now** requests a single snapshot from the store and checks that exact Box folder and manifest. A failed upload or a missing receipt stops the case. The button is disabled during another investigation and in offline review. Owner complaints and scheduled checks also require fresh snapshots. Unsupported complaints stop locally. The board groups consecutive matching patrol failures.
 
 **Automatic selection** uses the timestamp in each completed backup folder. The agent saves the verifier observations for unmodified checkout attempts under `Whodunit/Checks` in Box. The most recent check for that folder must show two passes with the same cart, amounts, receipt and manifest SHA-256. Neither control orders nor successful reversions qualify. A failed recheck supersedes a previous pass. Backup labels and model output have no vote. The board identifies the reference and the check that qualified it.
 
 Without a verified reference, the agent runs the latest unmodified backup twice. Two matching passes establish the first reference. Otherwise the result is inconclusive and the agent names no plugin. When the latest backup is already the newest verified one, only those two unmodified checks run. Legacy reports have no manifest digest, so they need a fresh check before they count. Keep the dedicated Box workspace private. Hashes detect content changes but cannot authenticate a malicious editor of both the report and the backup.
 
-**The control** uses the latest database, including current products, promotions and orders. The lab first replaces all updated plugin folders with their earlier versions. WooCommerce looks for a published, purchasable item in stock and a published coupon that applies to one unit in a guest cart. It checks usage, expiration and cart restrictions. With no applicable discount it runs checkout only. With no usable product it stops and reports that no checkout was attempted.
+**The control** uses the latest database, including current products, promotions and orders. The lab first replaces updated plugins with their earlier versions and removes additions, including their activation entries. A change in WordPress, PHP, theme, removed plugins or existing plugin activation blocks the comparison. WooCommerce looks for a published, purchasable item in stock and a published coupon that applies to one unit in a guest cart. It checks usage, expiration and cart restrictions. With no applicable discount it runs checkout only. With no usable product it stops and reports that no checkout was attempted.
 
 The first browser checkout records the item, optional coupon, total before discounts, final checkout total, receipt total and any receipt discount. Every later attempt reuses that exact selection and compares each observed amount with the first control. An update cannot make a coupon disappear and silently switch to a checkout-only test. The browser must receive an order confirmation and a matching receipt. The board shows the measured control amounts and any observed differences.
 
 **The board** accepts a complaint and shows the control, the suspects, the latest checkout, previous reversions, available videos, exact version changes and links to the original Box evidence. An owner can open the last patrol independently of the case history. Only the verifier can mark a checkout as passing.
 
-**The planner** classifies the complaint, picks the next single reversion from permitted IDs and drafts a short owner note. A keyword check catches obvious payment and discount misclassifications. The deterministic verdict is displayed separately. A local Qwen3 0.6B model was used for the live demo. A single [OpenRouter connector](https://docs.fly.io/sprites/sprites-2/connectors) is detected automatically and tried first with [free routing](https://openrouter.ai/docs/guides/routing/routers/free-router). That path has not been verified live. A connector sends the complaint and compact observations to the model provider. Plugin source, SQL and logs never enter the model prompt. Without an available model the app labels the scripted fallback.
+**The planner** classifies the complaint, picks the next single reversion from permitted IDs and drafts a short owner note. A keyword check catches obvious payment and discount misclassifications. The deterministic verdict is displayed separately. A local Qwen3 0.6B model was used for the live demo. A single [OpenRouter connector](https://docs.fly.io/sprites/sprites-2/connectors) is detected automatically and tried first with [free routing](https://openrouter.ai/docs/guides/routing/routers/free-router). The free route was verified on the agent through Fly Custom API. The board records each accepted response’s actual model when provided. A connector sends the complaint and compact observations to the model provider. Plugin source, SQL and logs never enter the model prompt. Without an available model the app labels the scripted fallback.
 
-**The experiment budget** is 12 individual browser attempts. A healthy patrol uses two attempts for a direct check or four when comparing two backups. It opens no case. Two control checkouts must agree. To investigate a regression, the latest plugins must then fail twice at the same step. Otherwise the agent reports that it could not reproduce the regression or that results are inconclusive. A previous conviction in Box moves that plugin to the front. Each changed version is reversed separately, twice, keeping the latest database. One successful reversion implicates one update. Two successful reversions implicate an interaction, provided all other reversions preserve the failure. This inference assumes one consistent fault and no higher-order or masking behavior. A changed failure step, flaky result or unsupported comparison stops the investigation. The agent never applies a fix.
+**The experiment budget** is 12 individual browser attempts. A healthy patrol uses two attempts for a direct check or four when comparing two backups. It opens no case. Two control checkouts must agree. To investigate a regression, the latest plugins must then fail twice at the same step. Otherwise the agent reports that it could not reproduce the regression or that results are inconclusive. A previous conviction in Box moves that plugin to the front. With up to four changes the agent tries individual reversions twice. Two successful alternatives require a passing joint reversion for a confirmed interaction. The two-change control already provides that check. At four changes, individual trials can exhaust the budget and leave the interaction unconfirmed. Larger sets are halved until one reversion can be tested directly. A working single mitigation cannot exclude untested interactions. Contradictory, unstable and unresolved searches end without a diagnosis. The model cannot authorize repairs.
+
+## Connect a shop and a planner
+
+Each installation needs its own private Box workspace and one compatible store with the fixed backup service and lab runtime. On the agent, put that store's exact HTTPS homepage in ~/whodunit/store-url.txt or set WHODUNIT_STORE_URL. This mapping is operator-managed. Verify it against the backup service before enabling it. Entering the paired URL in **Check a website** triggers a fresh lab case. Other supported HTTPS URLs return the HTTP status, page title and timing of one GET. No cookies, forms, redirect following, credential-bearing links or checkout attempt. Private addresses are refused. Use only sites you are authorized to test. The URL does not grant administrative access.
+
+To add a planner, use [Fly Custom API](https://docs.fly.io/sprites/api/2026-12-01/connectors/create-a-custom-api-connector) named whodunit-openrouter. Use https://openrouter.ai as the base, Bearer authentication, and the [key information endpoint](https://openrouter.ai/docs/api/api-reference/api-keys/get-current-api-key) as the test URL. Limit access to the agent with prefix and label policy. Enter credentials only in the connector. Do not include customer information in complaints. A provider can return an empty or invalid response. Local inference and deterministic routing are fallbacks.
 
 ## Run locally for development
 
-Use Python 3.12. Install the agent dependencies to include all four FastAPI route tests. Other offline tests need just Python and Node.js. Synthetic tests cover every single update and pair among three and four candidates. They do not constitute a live conflict.
+Use Python 3.12. Install the agent dependencies for the FastAPI and website tests. Node.js runs the board tests. Synthetic tests cover every single update and pair among three and four candidates. They do not constitute a live conflict.
 
 ```sh
 python -m pip install -r requirements.txt
@@ -105,7 +131,7 @@ flyctl sprites services register -o "$ORG" "$AGENT" http --port 8080 --cwd "$ROO
 flyctl sprites info -o "$ORG" "$AGENT"
 ```
 
-Open the authenticated URL as an admin. Use **Back up and check now** before any updates. Wait for two passes before changing plugins on the demo store. For a later test, change the demo plugins and use the button again. Use **New case** for a complaint about the latest existing backup. The command-line equivalents are below.
+Open the authenticated URL as an admin. Use **Back up and check now** before any updates. Wait for two passes before changing plugins on the demo store. For a later test, change the demo plugins and use the button again. Use **New case** for a complaint to take a fresh backup and investigate it. The command-line equivalents are below.
 
 ```bash
 flyctl sprites exec -o "$ORG" -s "$AGENT" --no-port-forward -- "$ROOT/.venv/bin/python" "$ROOT/app/casebook.py" --backup
@@ -123,10 +149,10 @@ flyctl sprites automations get -o "$ORG" "$AGENT" nightly --json
 flyctl sprites automations resume -o "$ORG" "$AGENT" nightly
 ```
 
-Patrol reads the latest available Box backup. Taking a new store snapshot is a separate action. Use `flyctl sprites automations pause -o "$ORG" "$AGENT" nightly` to conserve the remaining trial. A lock prevents concurrent restores. Retry an interrupted Box upload with `casebook.py --refile CASE_ID` on the agent for a report marked Archive pending.
+Each patrol captures a new snapshot and checks its receipt. Use `flyctl sprites automations pause -o "$ORG" "$AGENT" nightly` to conserve the remaining trial. A lock prevents concurrent restores. Retry an interrupted Box upload with `casebook.py --refile CASE_ID` on the agent for a report marked Archive pending.
 
 ## Limits and verification
 
-This is a private, single-store hackathon demo. It tests one item and at most one coupon. It supports simple products and fully specified variations, English WooCommerce block checkout, plain permalinks, a fictional US guest and cash on delivery. A shipping zone must cover the test address for physical products. A coupon must be usable by the guest and reduce the cart price. Email-restricted codes are skipped. A failure to establish a repeatable control prevents attribution. Mail is blocked. No real customers, banking credentials, arbitrary sites or multisite are supported. Only plugin folders with existing version changes are candidates. The demo inventory expects the standard wp_options table, one versioned plugin per folder and a versioned theme. Missing or changed schema signals are warnings. Deferred or data-only migrations may be missed, so never treat a successful lab reversion as approval for a production downgrade. The SQL dump and PHP execute inside the disposable lab. Checksums catch transfer errors but do not authenticate a malicious backup. Keep the Box account and both trusted Sprites private.
+This is a private, single-store hackathon demo. It tests one item and at most one coupon. It supports simple products and fully specified variations, English WooCommerce block checkout, plain permalinks, a fictional US guest and cash on delivery. A shipping zone must cover the test address for physical products. A coupon must be usable by the guest and reduce the cart price. Email-restricted codes are skipped. A failure to establish a repeatable control prevents attribution. Mail is blocked. No real customers, banking credentials, arbitrary sites or multisite are supported. Added plugins and changed versions are candidates. A same-version file change is outside detection coverage. The demo inventory expects the standard wp_options table, one versioned plugin per folder and a versioned theme. Missing or changed schema signals are warnings. Deferred or data-only migrations may be missed, so never treat a successful lab reversion as approval for a production downgrade. The SQL dump and PHP execute inside the disposable lab. Checksums catch transfer errors but do not authenticate a malicious backup. Keep the Box account and both trusted Sprites private.
 
-The demo setup in `store/` and `phase0/` creates sample products for provisioning. Investigations do not read the provisioning fixture. In the live check, the same latest database passed twice under the earlier plugins and twice under the updated plugins. No live plugin conflict was reproduced.
+The demo setup in `store/` and `phase0/` creates sample products for provisioning. Investigations do not read the provisioning fixture. In the live check, the same latest database passed twice under the earlier plugins and twice under the updated plugins. Those original updates caused no observed failure. Independent live synthetic regressions and their limitations are recorded in the engineering report.

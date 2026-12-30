@@ -210,3 +210,22 @@ test("owner can ask about checkout evidence without making a new request", async
   await page.question.onsubmit({ preventDefault() {} });
   assert.match(page.answer.textContent, /Latest · error/);
 });
+
+test("verified receipt reports the checked version and preserved database", () => {
+  const c = sample();
+  c.validated_alternatives = [
+    { slug: "coupon-filter", from: "3", to: "2", trials: [5, 6] },
+  ];
+  c.repair = {
+    phase: "verified",
+    slug: "coupon-filter",
+    to: "2",
+    check: "new-check",
+    database_unchanged: true,
+    folder: "676",
+  };
+  const page = board(c);
+  assert.match(page.board.innerHTML, /Full database matched/);
+  assert.match(page.board.innerHTML, /new-check/);
+  assert.match(page.board.innerHTML, /folder\/676/);
+});
