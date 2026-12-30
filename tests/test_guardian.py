@@ -242,6 +242,28 @@ class Evidence(unittest.TestCase):
             respond("Orders preserved?", current, cases, [memory])["answer"],
         )
 
+    def test_older_references_are_retrievable_without_expanding_default_feed(self):
+        import server
+
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            patch.object(server, "DATA", Path(folder)),
+            patch.object(server, "READONLY", True),
+        ):
+            for i in range(52):
+                token = f"20261230T000000Z-{i:04x}"
+                entry = Path(folder) / token
+                entry.mkdir()
+                (entry / "report.json").write_text(
+                    json.dumps(
+                        self.case | {"opened": i != 1, "id": token, "source": "owner"}
+                    )
+                )
+            self.assertEqual(len(server.board_snapshot()["cases"]), 50)
+            self.assertEqual(len(server.cases(full=True)["cases"]), 52)
+            old = "20261230T000000Z-0000"
+            self.assertEqual(server.board_snapshot(include=old)["cases"][-1]["id"], old)
+
     def test_offer_only_qualified_demo_changes(self):
         cases = [
             self.case | extra

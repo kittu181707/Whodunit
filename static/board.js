@@ -715,9 +715,20 @@ function render() {
 async function refresh() {
   clearTimeout(timer);
   try {
-    const response = await fetch("/api/board");
+    const requested = selected;
+    const extra =
+      /^\d{8}T\d{6}Z-[0-9a-f]{4}$/.test(requested) &&
+      requested !== state.patrol?.id &&
+      !state.cases.slice(0, 50).some((c) => c.id === requested);
+    const response = await fetch(
+      extra
+        ? "/api/board?include=" + encodeURIComponent(requested)
+        : "/api/board",
+    );
     if (!response.ok) throw Error("Connection failed");
-    state = await response.json();
+    const next = await response.json();
+    if (requested !== selected) return refresh();
+    state = next;
     if ($("backup-error").textContent === "Connection lost. Reconnecting…")
       $("backup-error").hidden = true;
     render();
@@ -745,7 +756,9 @@ function moveTo(id) {
   selected = id;
   if (typeof history !== "undefined")
     history.replaceState(null, "", id ? "#" + id : "/");
-  render();
+  if (id && id !== state.patrol?.id && !state.cases.some((c) => c.id === id))
+    refresh();
+  else render();
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 $("patrol").onclick = () => moveTo(state.patrol.id);

@@ -65,11 +65,11 @@ def extension():
 
 
 @app.get("/api/board")
-def board_snapshot():
-    return cases()
+def board_snapshot(include: str | None = None):
+    return cases(include=include)
 
 
-def cases(*, full=False):
+def cases(*, full=False, include=None):
     timeline = []
     reports = []
     patrol = None
@@ -104,7 +104,7 @@ def cases(*, full=False):
             timeline.append(case)
         if case["source"] == "nightly" and not patrol:
             patrol = case
-        if case["opened"] and (full or len(reports) < 50):
+        if full or (case["opened"] and len(reports) < 50) or case["id"] == include:
             reports.append(case)
     return {
         "health": health(timeline),

@@ -72,7 +72,8 @@ def owner_feed(snapshot):
         events.append({"id": h["alert"] + "/" + h["state"], "kind": "incident"})
     for c in snapshot["cases"]:
         if (
-            c.get("scenario_origin")
+            not c.get("opened", True)
+            or c.get("scenario_origin")
             or c.get("synthetic")
             or c.get("published_reproduction")
         ):

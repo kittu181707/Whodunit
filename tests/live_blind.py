@@ -81,6 +81,8 @@ def run(original, mode):
         # No fault identity is given to the selector or the model.
         previous = copy.deepcopy(current)
         previous.name = "earlier-" + secrets.token_hex(5)
+        # The generated earlier build has no independent Box qualification.
+        previous.verified_by = None
         for slug in set(current.m["plugins"]) - set(original.m["plugins"]):
             path = f"wp-content/plugins/{slug}/main.php"
             previous.members[path] = (
