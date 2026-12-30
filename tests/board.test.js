@@ -190,3 +190,23 @@ test("verified and latest backup links identify their snapshot times", () => {
   assert.match(html, /folder\/777[^>]+>Latest backup · 29 Dec/);
   assert.match(html, /Lab-only checkouts/);
 });
+
+test("actual model and trial ids are shown in the repair review", () => {
+  const c = sample();
+  c.model = "OpenRouter / a/real-model";
+  c.validated_alternatives = [
+    { slug: "<a>", from: "3", to: "2", trials: [5, 6] },
+  ];
+  const page = board(c);
+  assert.match(page.board.innerHTML, /a\/real-model/);
+  assert.match(page.board.innerHTML, /&lt;a&gt;/);
+  assert.match(page.board.innerHTML, /Passed trials 5, 6/);
+});
+test("owner can ask about checkout evidence without making a new request", async () => {
+  const c = sample();
+  c.runs = [{ n: 1, config: "Latest", outcome: "error" }];
+  const page = board(c);
+  page.query = { value: "What was tested?" };
+  await page.question.onsubmit({ preventDefault() {} });
+  assert.match(page.answer.textContent, /Latest · error/);
+});

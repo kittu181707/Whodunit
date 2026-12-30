@@ -45,6 +45,24 @@
         </button>
       </div>
       <p role="alert" id="backup-error" hidden></p>
+      <details id="tools">
+        <summary>Check a website or ask about a case</summary>
+        <p id="connected"></p>
+        <form id="question">
+          <input
+            id="query"
+            maxlength="512"
+            aria-label="Website or question"
+            required
+            placeholder="https://… or What changed?"
+          />
+          <button class="dark" type="submit" id="ask">Ask Whodunit</button>
+        </form>
+        <p id="answer" role="status">
+          Only the connected store can run lab tests. Other HTTPS links get one
+          public page check.
+        </p>
+      </details>
       <div id="board" aria-live="polite">
         <p class="loading">Opening the latest case file…</p>
       </div>
@@ -59,8 +77,8 @@
         ><small>New investigation</small>
         <h2>What went wrong?</h2>
         <p>
-          Describe what happened during checkout. Use the demo store only. Leave
-          out customer details.
+          Describe what happened during checkout. Use the connected store only.
+          Leave out customer details.
         </p>
         <textarea
           id="message"
@@ -72,7 +90,7 @@
           minlength="3"
         ></textarea>
         <p>
-          Whodunit tests the latest Box backup in a private lab. Up to 12
+          Whodunit takes a fresh backup and tests it in a private lab. Up to 12
           checkouts per case.
         </p>
         <p role="alert" id="problem"></p>

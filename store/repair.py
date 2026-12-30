@@ -1,0 +1,325 @@
+"""Owner CLI for one offline, migration-free directory swap on a disposable shop.
+
+The agent and the private backup socket have no command to approve or apply.
+Box and the Fly operator are trusted. Pause shop traffic and writers before use.
+"""
+
+import argparse
+import ctypes
+import json
+import os
+import re
+import time
+
+from gateway import Box, sha
+from lab.trees import tree_digest
+from snapshots import checkout_record, passed, read_pair
+from store.backup import SITE, archive, dump, run, schema, settings
+
+ROOT = SITE.parent / "repairs"
+
+
+def require(value, reason):
+    if not value:
+        raise ValueError(reason)
+
+
+def digest(value):
+    return sha(json.dumps(value, sort_keys=True).encode())
+
+
+def persist(folder, data):
+    tmp = folder / "next.tmp"
+    with tmp.open("w") as out:
+        json.dump(data, out, indent=2)
+        out.flush()
+        os.fsync(out.fileno())
+    tmp.replace(folder / "state.json")
+
+
+def fingerprint(root):
+    require(root.is_dir() and not root.is_symlink(), "Unsafe plugin root")
+    entries = sorted(root.rglob("*"), key=lambda p: p.as_posix())
+    require(not any(p.is_symlink() for p in entries), "No links allowed")
+    return tree_digest(
+        (p.relative_to(root).as_posix(), p.read_bytes()) for p in entries if p.is_file()
+    )
+
+
+def swap(a, b):
+    # Linux renameat2(RENAME_EXCHANGE) avoids a missing-plugin window.
+    api = ctypes.CDLL(None, use_errno=True)
+    if api.renameat2(-100, os.fsencode(a), -100, os.fsencode(b), 2):
+        raise OSError(ctypes.get_errno(), "Atomic exchange unavailable")
+
+
+def package(snapshot, slug):
+    prefix = f"wp-content/plugins/{slug}/"
+    files = {
+        k[len(prefix) :]: v for k, v in snapshot.members.items() if k.startswith(prefix)
+    }
+    require(
+        files
+        and all(
+            re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9._-]*", part)
+            for name in files
+            for part in name.split("/")
+        ),
+        "Only standard directory plugins",
+    )
+    return files
+
+
+def qualify(case, slug):
+    require(
+        case.get("archived")
+        and case["stage"] == "Complete"
+        and case["verdict"] == "solved"
+        and not case.get("synthetic")
+        and case.get("interaction_verified") is not False,
+        "No verified repair",
+    )
+    require(re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}", slug), "Bad plugin")
+    (card,) = [
+        c for c in case["cards"] if c["slug"] == slug and c["status"] == "guilty"
+    ]
+    require(
+        card["old"] and card["migration"] is False,
+        "Removal or unknown migration requires manual review",
+    )
+    rows = case["runs"]
+    latest = [r for r in rows if r["config"] == "Latest"]
+    require(
+        len(latest) == 2
+        and latest[0]["step"] == latest[1]["step"]
+        and all(
+            r["outcome"] == "fail"
+            and r["backup"] == case["current"]
+            and not r["reverted"]
+            for r in latest
+        ),
+        "Failure not repeated",
+    )
+    for label in ("Control", "Revert " + card["id"]):
+        trials = [r for r in rows if r["config"] == label]
+        expected = (
+            sorted(c["slug"] for c in case["cards"]) if label == "Control" else [slug]
+        )
+        require(
+            all(sorted(r["reverted"]) == expected for r in trials),
+            "Unexpected trial changes",
+        )
+        proof = checkout_record(case)
+        proof["runs"] = [r | {"config": "Latest", "reverted": []} for r in trials]
+        require(passed(proof), "Repair must pass twice with matching receipts")
+    return card
+
+
+def approve(plan, decision, now, current):
+    require(decision == digest(plan), "Approve the exact plan digest")
+    require(plan["created"] <= now < plan["expires"], "Expired approval")
+    require(plan["state"] == current, "Store changed. Open a new case.")
+
+
+def change(folder, record, plugin, decision, live, exchange=swap):
+    plan = record["plan"]
+    require(record["phase"] == "pending", "Decision already used")
+    standby = folder / "alternate"
+    require(
+        fingerprint(plugin) == plan["broken"]
+        and fingerprint(standby) == plan["repair"],
+        "Plugin files changed",
+    )
+    approve(plan, decision, time.time(), live())
+    record.update(phase="switching", approved_at=time.time(), approval=decision)
+    persist(folder, record)
+    exchange(plugin, standby)
+    record.update(phase="awaiting check")
+    persist(folder, record)
+
+
+def finish(folder, record, plugin, verified, exchange=swap):
+    require(
+        record["phase"] in ("switching", "awaiting check", "recovering"),
+        "Nothing to recover",
+    )
+    plan = record["plan"]
+    standby = folder / "alternate"
+    try:
+        pair = (fingerprint(plugin), fingerprint(standby))
+        require(
+            pair
+            in ((plan["repair"], plan["broken"]), (plan["broken"], plan["repair"])),
+            "Unexpected files",
+        )
+        if (
+            verified
+            and record["phase"] == "awaiting check"
+            and pair[0] == plan["repair"]
+        ):
+            record["phase"] = "verified"
+        else:
+            record["phase"] = "recovering"
+            persist(folder, record)
+            if pair[0] != plan["broken"]:
+                exchange(plugin, standby)
+            require(
+                fingerprint(plugin) == plan["broken"],
+                "Could not recover original files",
+            )
+            record["phase"] = "original files restored"
+    except Exception:
+        record["phase"] = "manual intervention"
+        raise
+    finally:
+        persist(folder, record)
+
+
+def live():
+    return {
+        "database": sha(dump()),
+        "content": sha(archive(settings(run)[0])),
+        "schema": schema(),
+        "php": run("php", "-r", "echo PHP_VERSION;").decode(),
+        "wordpress": run("wp", "core", "version").decode().strip(),
+    }
+
+
+def report(box, token):
+    require(re.fullmatch(r"\d{8}T\d{6}Z-[a-f0-9]{4}", token), "Invalid case")
+    (row,) = [
+        r for r in box.items(box.folder("Cases", token)) if r["name"] == "report.json"
+    ]
+    obj = json.loads(box.get(row["id"], 1_000_000))
+    require(obj["id"] == token, "Mismatched case")
+    return obj
+
+
+def prepare(folder, box, token, slug):
+    case = report(box, token)
+    card = qualify(case, slug)
+    good, latest = read_pair(box)
+    require(
+        good
+        and case["backups"] == [good.folder, latest.folder]
+        and latest.digest == case["manifest_sha256"]
+        and good.verified_by == case["verified_by"],
+        "Stale case",
+    )
+    require(
+        good.m["schema"] == latest.m["schema"]
+        and latest.m["updates"][slug]
+        == {"from": card["old"], "to": card["new"], "migration": False},
+        "Migration not excluded",
+    )
+    state = live()
+    require(
+        state
+        == {
+            "database": sha(latest.db),
+            "content": latest.m["files"]["content.zip"]["sha256"],
+            **{k: latest.m[k] for k in ("php", "wordpress", "schema")},
+        },
+        "Live shop differs from tested snapshot",
+    )
+    before = tree_digest(sorted(package(latest, slug).items()))
+    files = package(good, slug)
+    after = tree_digest(sorted(files.items()))
+    require(before != after, "No content change")
+    t = int(time.time())
+    plan = {
+        "case": token,
+        "slug": slug,
+        "from": card["new"],
+        "to": card["old"],
+        "broken": before,
+        "repair": after,
+        "created": t,
+        "expires": t + 1800,
+        "state": state,
+        "reference": good.digest,
+        "manifest": latest.digest,
+        "baseline": digest(case["baseline"]),
+    }
+    folder.mkdir(mode=0o700)
+    for name, data in files.items():
+        path = folder / "alternate" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+    record = {"phase": "pending", "plan": plan}
+    persist(folder, record)
+    return record
+
+
+def dispatch(a):
+    require(re.fullmatch(r"\d{8}T\d{6}Z-[a-f0-9]{4}", a.case), "Invalid case")
+    folder = ROOT / a.case
+    if a.action == "prepare":
+        record = prepare(folder, Box(), a.case, a.value)
+    else:
+        record = json.loads((folder / "state.json").read_text())
+        plan = record["plan"]
+        plugin = SITE / "wp-content/plugins" / plan["slug"]
+        if a.action == "reject":
+            require(record["phase"] == "pending", "No pending decision")
+            record["phase"] = "rejected"
+        if a.action == "approve":
+            change(folder, record, plugin, a.value, live)
+        if a.action in ("verify", "recover"):
+            ok = False
+            if a.action == "verify":
+                try:
+                    box = Box()
+                    result = report(box, a.value)
+                    ref, current = read_pair(box)
+                    state = live()
+                    ok = bool(
+                        ref is current
+                        and ref.verified_by == a.value
+                        and result["requested"] == current.folder
+                        and passed(checkout_record(result))
+                        and digest(result["baseline"]) == plan["baseline"]
+                        and state["content"]
+                        == current.m["files"]["content.zip"]["sha256"]
+                        and state["database"]
+                        == plan["state"]["database"]
+                        == sha(current.db)
+                        and state["schema"] == plan["state"]["schema"]
+                        and current.m["plugins"][plan["slug"]] == plan["to"]
+                        and result["started"]
+                        > time.strftime(
+                            "%Y-%m-%dT%H:%M:%S", time.gmtime(record["approved_at"])
+                        )
+                    )
+                    record["post_check"] = a.value
+                except Exception as error:  # noqa: BLE001 - any verification failure requires recovery
+                    record["verification_error"] = type(error).__name__
+            finish(folder, record, plugin, ok)
+            record["database_unchanged"] = sha(dump()) == plan["state"]["database"]
+            if not record["database_unchanged"]:
+                record["phase"] = "manual intervention"
+        persist(folder, record)
+    print(json.dumps(record), flush=True)
+    print("Plan", digest(record["plan"]), flush=True)
+    box = Box()
+    dest = box.folder("Repairs", a.case)
+    name = record["phase"].replace(" ", "-") + ".json"
+    if not any(i["name"] == name for i in box.items(dest)):
+        box.put(dest, name, json.dumps(record).encode())
+
+
+if __name__ == "__main__":
+    import fcntl
+
+    os.umask(0o077)
+    p = argparse.ArgumentParser()
+    p.add_argument(
+        "action",
+        choices=["prepare", "approve", "reject", "verify", "recover", "status"],
+    )
+    p.add_argument("case")
+    p.add_argument("value", nargs="?", default="")
+    ROOT.mkdir(mode=0o700, exist_ok=True)
+    with (ROOT / ".lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        dispatch(p.parse_args())

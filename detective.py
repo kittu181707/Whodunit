@@ -1,15 +1,39 @@
-"""Bounded, repeatable leave-one-update-out experiments with a single verifier."""
+"""Bounded, repeated checkout experiments. Only direct observations qualify a remedy."""
 
 from lab.measure import NO_PRODUCT
-from snapshots import compatible, diff
+from scope import preflight
+from snapshots import compatible, diff, unsupported_changes
 
 
-def investigate(case, good, current, planner, history, play, save):
+def investigate(case, good, current, planner, history, play, save, *, budget=12):
+    if type(budget) is not int or not 2 <= budget <= 12:
+        raise ValueError("Use a budget of 2 to 12 attempts")
+    case["budget"] = budget
     patrol = case["source"] == "nightly"
     first_check = good is None
     recheck = good is current
     direct = first_check or recheck
     manual = case["source"] == "backup"
+    reason = preflight(case["complaint"]) if not (patrol or manual) else None
+    changes = [] if reason else unsupported_changes(good, current)
+    if reason or changes:
+        case.update(
+            verdict="unsupported",
+            stage="Outside scope",
+            cards=[],
+            events=[],
+            model="No model used",
+            detail=reason
+            or (
+                "I cannot investigate these changes: "
+                + ", ".join(changes)
+                + ". No checkout ran."
+            ),
+            unsupported=changes,
+            opened=True,
+        )
+        save()
+        return
     cards = [] if first_check else diff(good, current)
     for i, c in enumerate(cards, 1):
         c["id"] = f"P{i}"
@@ -37,6 +61,8 @@ def investigate(case, good, current, planner, history, play, save):
     save()
 
     def repeat(label, swap):
+        if len(case["runs"]) + 2 > budget:
+            return "exhausted", None
         results = []
         for attempt in [1, 2]:
             if len(case["runs"]) >= 12:
@@ -86,7 +112,7 @@ def investigate(case, good, current, planner, history, play, save):
 
     def finish(verdict, detail):
         for card in cards:
-            if card["status"] in ("pending", "testing"):
+            if card["status"] in ("pending", "testing", "implicated"):
                 card["status"] = "unproven"
         case.update(verdict=verdict, detail=detail, stage="Writing report")
         facts.update(verdict=verdict, checkouts=len(case["runs"]))
@@ -141,6 +167,8 @@ def investigate(case, good, current, planner, history, play, save):
         )
     latest, at = repeat("Latest", [])
     facts["latest"] = latest
+    if latest == "exhausted":
+        return finish("inconclusive", "No budget left to repeat the latest checkout.")
     if latest == "unstable":
         return finish(
             "inconclusive",
@@ -161,14 +189,47 @@ def investigate(case, good, current, planner, history, play, save):
         return finish("inconclusive", "The latest checkout could not be verified.")
     if patrol:
         case["opened"] = True
-    if not compatible(good, current) or not 1 <= len(cards) <= 4:
+    if not compatible(good, current) or not cards:
         return finish(
             "inconclusive",
-            "The backups differ beyond supported version changes, or the comparison exceeds 12 checkouts.",
+            "There is no supported plugin comparison for these backups.",
         )
     remaining = {c["id"]: c for c in cards}
     observations = {}
+    if len(cards) > 4:
+        # A half-test narrows the search. It never establishes a culprit on its own.
+        pool = sorted(cards, key=lambda card: not card["prior"])
+        case["events"].append(
+            "Testing groups of changes, then checking an individual change on its own."
+        )
+        while len(pool) > 1:
+            if len(case["runs"]) + 2 > budget:
+                return finish(
+                    "inconclusive",
+                    "The experiment budget ended before an individual change could be isolated.",
+                )
+            mid = (len(pool) + 1) // 2
+            group = pool[:mid]
+            if len(group) == 1:
+                break
+            result, stage = repeat(
+                "Undo group " + ", ".join(c["id"] for c in group),
+                [c["slug"] for c in group],
+            )
+            if result == "pass":
+                pool = group
+            elif result == "fail" and stage == at:
+                pool = pool[mid:]
+            else:
+                return finish(
+                    "inconclusive", "Group tests disagreed or failed at another step."
+                )
+        remaining = {c["id"]: c for c in pool}
     while remaining:
+        if len(case["runs"]) + 2 > budget:
+            return finish(
+                "inconclusive", "The experiment budget ended before confirmation."
+            )
         previous = [k for k, c in remaining.items() if c["prior"]]
         key = planner.choose(list(remaining), observations, previous)
         if key not in remaining:
@@ -176,7 +237,9 @@ def investigate(case, good, current, planner, history, play, save):
         card = remaining.pop(key)
         card["status"] = "testing"
         case["model"] = planner.name
-        outcome, stage = repeat("Revert " + key, [card["slug"]])
+        outcome, stage = repeat(
+            ("Remove " if card["old"] is None else "Revert ") + key, [card["slug"]]
+        )
         if outcome == "unstable" or (outcome == "fail" and stage != at):
             card["status"] = "unproven"
             return finish(
@@ -184,8 +247,10 @@ def investigate(case, good, current, planner, history, play, save):
                 "The result changed across attempts or failed at a different step.",
             )
         observations[key] = outcome
-        card["status"] = "implicated" if outcome == "pass" else "cleared"
+        card["status"] = "implicated" if outcome == "pass" else "unproven"
         save()
+        if len(cards) > 4 and outcome == "pass":
+            break
     hits = [c for c in cards if c["status"] == "implicated"]
     if len(hits) not in (1, 2):
         for c in cards:
@@ -193,14 +258,58 @@ def investigate(case, good, current, planner, history, play, save):
         return finish(
             "inconclusive", "Single reversions did not isolate one update or one pair."
         )
+    if len(hits) == 2:
+        combined = {c["slug"] for c in hits}
+        if len(cards) == 2:
+            # The control already undid both while keeping all other plugins fixed.
+            case["interaction_verified"] = True
+        elif len(case["runs"]) + 2 <= budget:
+            result, _ = repeat("Undo both changes", sorted(combined))
+            if result != "pass":
+                return finish(
+                    "inconclusive",
+                    "The joint reversion did not reliably restore checkout.",
+                )
+            case["interaction_verified"] = True
+        else:
+            case["interaction_verified"] = False
+            case["events"].append(
+                "Two working alternatives were observed. The budget did not allow a separate interaction check."
+            )
+    case["validated_alternatives"] = []
     for c in hits:
         c["status"] = "guilty"
-    versions = ", ".join(f"{c['slug']} {c['old']} → {c['new']}" for c in hits)
-    explanation = (
-        "Reverting either update alone restored checkout twice with the latest data."
-        if len(hits) == 2
-        else "Reverting this update restored checkout twice with the latest data."
+        case["validated_alternatives"].append(
+            {
+                "slug": c["slug"],
+                "from": c["new"],
+                "to": c["old"],
+                "trials": [
+                    r["n"]
+                    for r in case["runs"]
+                    if r["config"] != "Control"
+                    and r["reverted"] == [c["slug"]]
+                    and r["outcome"] == "pass"
+                ],
+            }
+        )
+    versions = ", ".join(
+        f"{c['slug']} added at {c['new']}"
+        if c["old"] is None
+        else f"{c['slug']} {c['old']} → {c['new']}"
+        for c in hits
     )
+    explanation = (
+        "Undoing either change alone restored checkout twice with the latest data."
+        if len(hits) == 2
+        else "Undoing this change restored checkout twice with the latest data."
+    )
+    if len(hits) == 2:
+        explanation += (
+            " Both together also passed with other plugins fixed."
+            if case["interaction_verified"]
+            else " A two-plugin interaction remains unconfirmed."
+        )
     return finish(
         "solved",
         versions

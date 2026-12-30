@@ -189,12 +189,12 @@ def diff(good, current):
     old, new = good.m, current.m
     changes = []
     for key, v in new["plugins"].items():
-        if key not in old["plugins"] or v == old["plugins"][key]:
+        if v == old["plugins"].get(key):
             continue
         u = new.get("updates", {}).get(key, {})
         observed = (
             u.get("migration")
-            if (u.get("from"), u.get("to")) == (old["plugins"][key], v)
+            if (u.get("from"), u.get("to")) == (old["plugins"].get(key), v)
             else None
         )
         if new.get("schema") != old.get("schema") and not any(
@@ -204,7 +204,8 @@ def diff(good, current):
         changes.append(
             {
                 "slug": key,
-                "old": old["plugins"][key],
+                "change": "added" if key not in old["plugins"] else "updated",
+                "old": old["plugins"].get(key),
                 "new": v,
                 "migration": observed,
                 "status": "pending",
@@ -213,12 +214,31 @@ def diff(good, current):
     return changes
 
 
-def compatible(good, current):
-    return (
-        set(good.m["plugins"]) == set(current.m["plugins"])
-        and sorted(good.m["active"]) == sorted(current.m["active"])
-        and all(good.m[k] == current.m[k] for k in ("theme", "wordpress", "php"))
+def unsupported_changes(good, current):
+    if good is None:
+        return []
+    old, new = good.m, current.m
+    reasons = []
+    for k, label in (("wordpress", "WordPress"), ("php", "PHP"), ("theme", "theme")):
+        if old.get(k) != new.get(k):
+            reasons.append(f"{label} {old.get(k)} -> {new.get(k)}")
+    reasons.extend(
+        "removed plugin " + slug
+        for slug in sorted(old["plugins"].keys() - new["plugins"].keys())
     )
+    reasons.extend(
+        "activation changed for " + slug
+        for slug in sorted(
+            (set(old.get("active", [])) ^ set(new.get("active", [])))
+            & old["plugins"].keys()
+            & new["plugins"].keys()
+        )
+    )
+    return reasons
+
+
+def compatible(good, current):
+    return not unsupported_changes(good, current)
 
 
 def bundle(snapshot, good, swap, kind, baseline=None, installed=None):
@@ -227,12 +247,26 @@ def bundle(snapshot, good, swap, kind, baseline=None, installed=None):
         plugins=dict(snapshot.m["plugins"]), kind=kind, baseline=baseline, reuse={}
     )
     members = snapshot.members.copy()
+    cfg["removed"] = []
     for slug in swap:
-        prefix = f"wp-content/plugins/{slug}/"
-        for name in list(members):
-            if name.startswith(prefix):
-                del members[name]
-        prior = {k: b for k, b in good.members.items() if k.startswith(prefix)}
+        if slug not in cfg["plugins"]:
+            raise ValueError("Unknown plugin")
+        root = f"wp-content/plugins/{slug}"
+
+        def matches(path, root=root):
+            return path.startswith(root + "/") or path == root + ".php"
+
+        targets = [path for path in members if matches(path)]
+        if not targets:
+            raise ValueError("Missing plugin files")
+        for path in targets:
+            del members[path]
+        if slug not in good.m["plugins"]:
+            del cfg["plugins"][slug]
+            cfg["active"] = [p for p in cfg["active"] if p != slug]
+            cfg["removed"].append(slug)
+            continue
+        prior = {k: b for k, b in good.members.items() if matches(k)}
         if not prior:
             raise ValueError("Missing previous plugin files")
         members.update(prior)

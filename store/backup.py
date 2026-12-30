@@ -77,12 +77,31 @@ def archive(theme):
     return output.getvalue()
 
 
+def dump():
+    return run(
+        "mariadb-dump",
+        "--single-transaction",
+        "--skip-lock-tables",
+        "--skip-comments",
+        "--no-tablespaces",
+        "--hex-blob",
+        "whodunit",
+    )
+
+
 def backup(label, updates):
     stamp = dt.datetime.now(dt.UTC)
     name = stamp.strftime("%Y%m%dT%H%M%SZ-") + label
     theme, active = settings(run)
     p = plugin_inventory(SITE, active)
     wordpress, theme_version = versions(SITE, theme)
+    observed = SITE.parent / "update-observation.json"
+    if not updates and observed.exists():
+        observation = json.loads(observed.read_text())
+        if observation["schema"] == schema() and observation["archive"] == sha(
+            archive(theme)
+        ):
+            updates = observation["changes"]
     manifest = {
         "timestamp": stamp.isoformat(),
         "label": label,
@@ -96,15 +115,7 @@ def backup(label, updates):
         "files": {},
     }
     data = {
-        "db.sql": run(
-            "mariadb-dump",
-            "--single-transaction",
-            "--skip-lock-tables",
-            "--skip-comments",
-            "--no-tablespaces",
-            "--hex-blob",
-            "whodunit",
-        ),
+        "db.sql": dump(),
         "content.zip": archive(theme),
     }
     if any(len(b) > LIMIT for b in data.values()):

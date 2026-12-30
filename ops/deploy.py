@@ -34,6 +34,10 @@ def main():
         else:
             files.extend((ROOT / "store").glob("*.py"))
             files.extend((ROOT / "store").glob("*.php"))
+            files.extend(
+                ROOT / name
+                for name in ("snapshots.py", "lab/trees.py", "lab/measure.py")
+            )
         for f in sorted(set(files)):
             if f.is_file() and not f.is_symlink():
                 t.add(f, arcname=f.relative_to(ROOT).as_posix(), recursive=False)

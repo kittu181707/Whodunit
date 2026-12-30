@@ -5,13 +5,15 @@ import datetime as dt
 import json
 import os
 import secrets
+import time
 from contextlib import contextmanager
 
 from capture import capture
 from detective import investigate
 from engine import HOME, trial
-from gateway import Box
+from gateway import Box, sha
 from planner import Planner
+from scope import preflight
 from snapshots import checkout_record, read_pair
 
 
@@ -43,17 +45,23 @@ def archive(box, case, folder, save):
         "Cases" if case["opened"] else "Patrol", case["id"]
     )
     case["box"] = parent
-    known = {i["name"] for i in box.items(parent)}
+    known = {i["name"]: i["id"] for i in box.items(parent)}
+    case["evidence"] = {}
     for r in case["runs"]:
         for name in ("checkout.webm", "checkout.png", "php.log"):
             path = folder / str(r["n"]) / name
             if not path.exists():
                 continue
             remote = f"{r['n']:02d}-{name}"
-            if remote not in known:
-                data = path.read_bytes() or b"No PHP errors recorded.\n"
-                box.put(parent, remote, data)
-    if case.get("verdict") == "solved":
+            data = path.read_bytes() or b"No PHP errors recorded.\n"
+            file_id = known.get(remote) or box.put(parent, remote, data)
+            if box.get(file_id, len(data)) != data:
+                raise ValueError("Evidence read-back mismatch")
+            case["evidence"][remote] = {"bytes": len(data), "sha256": sha(data)}
+    if (
+        case.get("verdict") == "solved"
+        and case.get("interaction_verified") is not False
+    ):
         solved = box.folder("Solved")
         name = case["id"] + ".json"
         if name not in {i["name"] for i in box.items(solved)}:
@@ -86,7 +94,42 @@ def exclusive():
         yield
 
 
+def group_alert(case, root):
+    if case["source"] != "nightly":
+        return
+    if case.get("verdict") == "healthy":
+        return
+    case["opened"] = True
+    key = sha(
+        json.dumps(
+            [
+                case.get("verdict"),
+                case.get("detail"),
+                [
+                    (r["step"], r["outcome"])
+                    for r in case["runs"]
+                    if r["config"] == "Latest"
+                ],
+            ],
+            sort_keys=True,
+        ).encode()
+    )
+    case["incident"] = key
+    for p in sorted(root.glob("*/report.json"), reverse=True):
+        if p.parent.name >= case["id"]:
+            continue
+        old = json.loads(p.read_text(encoding="utf-8"))
+        if old.get("stage") != "Complete" or not old.get("id"):
+            continue
+        if old.get("incident") == key:
+            case.update(opened=False, repeat_of=old.get("repeat_of", old["id"]))
+        break
+
+
 def execute(text, nightly=False, started=None, *, fresh=False):
+    reason = preflight(text) if not (fresh or nightly) else None
+    if reason:
+        raise ValueError(reason)
     with exclusive():
         t = stamp()
         token = t.strftime("%Y%m%dT%H%M%SZ-") + secrets.token_hex(2)
@@ -119,16 +162,22 @@ def execute(text, nightly=False, started=None, *, fresh=False):
             return trial(s, g, swap, kind, folder / str(n), baseline)
 
         try:
-            receipt = capture() if fresh else None
+            clock = time.monotonic()
+            receipt = capture()
+            case["capture_s"] = round(time.monotonic() - clock, 2)
             if receipt:
                 case.update(
                     stage="Verifying the new Box backup", requested=receipt["folder"]
                 )
                 save()
+            read_start = time.monotonic()
             box = Box()
             good, current = read_pair(box, requested=receipt)
+            case["retrieval_s"] = round(time.monotonic() - read_start, 2)
             planner = Planner()
             investigate(case, good, current, planner, past(box), play, save)
+            group_alert(case, HOME)
+            case["elapsed_s"] = round(time.monotonic() - clock, 2)
         except Exception as exc:
             for r in case["runs"]:
                 if r["outcome"] == "running":
@@ -138,7 +187,7 @@ def execute(text, nightly=False, started=None, *, fresh=False):
                 stage="Interrupted",
                 detail=(
                     "Could not create or verify a fresh backup. No older backup was tested."
-                    if fresh and not case["runs"]
+                    if not case["runs"]
                     else "Infrastructure error during "
                     + case["stage"]
                     + ". No plugin verdict."

@@ -57,6 +57,15 @@ def main():
         "whodunit",
         stdin=(HERE / "db.sql").open("rb"),
     )
+    if cfg.get("removed"):
+        # Filter the restored option directly. Never call a plugin's uninstall hook.
+        active = json.loads(wp("option", "get", "active_plugins", "--format=json"))
+        keep = [
+            entry
+            for entry in active
+            if entry.split("/")[0].removesuffix(".php") not in cfg["removed"]
+        ]
+        wp("option", "update", "active_plugins", json.dumps(keep), "--format=json")
     for opt in ("home", "siteurl"):
         wp("option", "update", opt, BASE)
     wp("config", "set", "WP_HTTP_BLOCK_EXTERNAL", "true", "--raw")

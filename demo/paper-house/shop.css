@@ -1,0 +1,347 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: #fffcf5;
+  color: #222619;
+  font:
+    16px Arial,
+    sans-serif;
+}
+aside {
+  text-align: center;
+  padding: 10px 6px;
+  background: #232a1b;
+  color: #fff7df;
+  font-size: 12px;
+  letter-spacing: 1px;
+}
+a {
+  color: inherit;
+  text-decoration: none;
+}
+header,
+main,
+footer {
+  width: min(92%, 1460px);
+  margin: auto;
+}
+header,
+nav,
+.label,
+#collection,
+button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+}
+header {
+  height: 90px;
+}
+nav {
+  gap: 40px;
+  margin-left: auto;
+  margin-right: 34px;
+}
+.brand {
+  font: bold clamp(18px, 2.35vw, 36px) Georgia;
+  letter-spacing: -1.3px;
+}
+.brand span,
+em {
+  color: #ae411e;
+}
+.bag,
+button {
+  border: 1px solid currentColor;
+  padding: 12px 20px;
+  border-radius: 50px;
+}
+section {
+  display: grid;
+  grid-template-columns: 48% 52%;
+  background: #f2eddc;
+  overflow: hidden;
+  border-radius: 12px;
+}
+.copy {
+  padding: 12% 6% 12% 12%;
+  align-self: center;
+}
+small {
+  font:
+    bold 12px "Courier New",
+    monospace;
+  letter-spacing: 1.5px;
+}
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+  font-weight: 400;
+}
+h1 {
+  font: clamp(50px, 6.7vw, 106px)/0.94 Georgia;
+  letter-spacing: -0.06em;
+  margin: 30px 0 20px;
+}
+p {
+  font-size: clamp(16px, 1.36vw, 21px);
+  line-height: 1.52;
+  max-width: 350px;
+}
+.cta {
+  display: inline-block;
+  background: #243728;
+  color: white;
+  padding: 18px 26px;
+  border-radius: 36px;
+  margin-top: 34px;
+  font-weight: bold;
+}
+button:hover,
+.cta:hover,
+.bag:hover {
+  background: #ad4222;
+  color: white;
+}
+nav a:hover {
+  text-decoration: underline;
+}
+.still {
+  position: relative;
+  background: linear-gradient(126deg, #c6a689, #f7dbb4 55%, #d7b390);
+  overflow: hidden;
+  isolation: isolate;
+  container-type: inline-size;
+}
+.still:after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    120deg,
+    #44261142,
+    transparent 22% 58%,
+    #47302024 60% 68%,
+    transparent 70%
+  );
+  pointer-events: none;
+}
+.book,
+.pad,
+.sheet,
+.print,
+.pen,
+.badge {
+  position: absolute;
+  box-shadow:
+    1px 4px 3px #46281080,
+    8px 20px 25px #45250d50;
+}
+.pad {
+  top: 10%;
+  left: 46%;
+  width: 49%;
+  height: 75%;
+  transform: rotate(15deg);
+  background: repeating-linear-gradient(#fff9e9 0 16px, #a6b9b4 17px);
+  border-top: 22px solid #253926;
+}
+.sheet {
+  width: 64%;
+  height: 75%;
+  background: repeating-linear-gradient(90deg, #ecaa30 0 12px, #e39c2a 13px);
+  transform: rotate(-21deg);
+  bottom: -38%;
+  left: -7%;
+}
+.book {
+  transform: rotate(-12deg);
+  background: linear-gradient(
+    90deg,
+    #ae351d 3%,
+    #dd5026 4%,
+    #bb351c 5%,
+    #e8512f 6%,
+    #d3431f 100%
+  );
+  width: 45%;
+  aspect-ratio: 0.72;
+  left: 19%;
+  top: 50%;
+  translate: 0 -50%;
+  border-radius: 3px 12px 12px 4px;
+  border-bottom: 7px double #fbe8cb;
+  color: #ffedbe;
+  padding: 6%;
+}
+.book strong {
+  font: italic 7.4cqw/0.95 Georgia;
+  letter-spacing: -0.06em;
+}
+.book b {
+  display: block;
+  font: 19cqw Georgia;
+  margin-left: 25%;
+}
+.book span {
+  font: 2cqw monospace;
+}
+.pen {
+  width: 3.2%;
+  height: 66%;
+  background: linear-gradient(90deg, #101b14, #435346 35%, #19271b 72%);
+  border-radius: 50px 50px 70% 70%;
+  transform: rotate(24deg);
+  top: 23%;
+  left: 71%;
+  border-top: 11px solid #bf9332;
+  border-bottom: 18px solid #daa940;
+}
+.badge {
+  background: #d5df8b;
+  right: 5%;
+  top: 7%;
+  border-radius: 50%;
+  padding: 3%;
+  font: 11cqw/0.98 Georgia;
+  transform: rotate(9deg);
+}
+#collection {
+  padding: 53px 0 24px;
+  align-items: baseline;
+}
+h2 {
+  font: clamp(36px, 3.6vw, 62px) Georgia;
+  letter-spacing: -0.05em;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 22px;
+}
+.art {
+  display: grid;
+  place-items: center;
+  position: relative;
+  aspect-ratio: 1.05;
+  overflow: hidden;
+  background: #e2e6ce;
+  border-radius: 8px;
+  container-type: inline-size;
+}
+.art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.print {
+  width: 47%;
+  aspect-ratio: 0.74;
+  background: #263d2f;
+  color: #eff0b7;
+  transform: rotate(-8deg);
+  display: grid;
+  place-content: space-between center;
+  padding: 7% 4%;
+  text-align: center;
+  border-bottom: 4px double #ffe5b7;
+  transition: transform 0.3s;
+}
+.art:hover .print {
+  transform: rotate(0) scale(1.05);
+}
+.print b {
+  font: 29cqw/1 Georgia;
+}
+.print small,
+.print span {
+  font: bold 3.1cqw monospace;
+  text-transform: uppercase;
+}
+article:nth-child(4n + 2) .art {
+  background: #e5b697;
+}
+article:nth-child(4n + 2) .print {
+  background: #fff6dc;
+  color: #c6491e;
+  transform: rotate(9deg);
+}
+article:nth-child(4n + 3) .art {
+  background: #f2dda8;
+}
+article:nth-child(4n + 3) .print {
+  background: #9c3220;
+  color: #fbd48a;
+}
+article:nth-child(4n) .art {
+  background: #cbcfe0;
+}
+article:nth-child(4n) .print {
+  background: #f4cd60;
+  color: #373828;
+  transform: rotate(5deg);
+}
+.label {
+  padding: 20px 0;
+  align-items: baseline;
+}
+h3 {
+  font: 23px Georgia;
+}
+button {
+  width: 100%;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+  color: inherit;
+}
+footer {
+  padding: 44px 0;
+  font: italic 18px Georgia;
+}
+@media (max-width: 820px) {
+  .grid {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 22px 14px;
+  }
+  nav {
+    display: none;
+  }
+  section {
+    grid-template-columns: 1fr;
+  }
+  .copy {
+    padding: 9%;
+  }
+  .still {
+    aspect-ratio: 1.35;
+  }
+  .label {
+    flex-wrap: wrap;
+    gap: 6px;
+    flex-direction: column;
+    padding: 12px 0;
+  }
+  h3 {
+    font-size: 18px;
+  }
+  header {
+    height: 76px;
+  }
+  .bag,
+  button {
+    padding: 10px 12px;
+    font-size: 14px;
+  }
+  .brand {
+    letter-spacing: -0.5px;
+  }
+  aside {
+    font-size: 10px;
+  }
+}

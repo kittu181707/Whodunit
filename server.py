@@ -1,5 +1,6 @@
 """One private owner-facing UI. The environment supplies Fly's Sprite URL authentication."""
 
+import http.client
 import json
 import os
 import queue
@@ -15,6 +16,8 @@ from pydantic import BaseModel, Field
 
 from casebook import exclusive, execute
 from engine import HOME
+from scope import preflight
+from sitecheck import inspect_page, target
 
 ROOT = Path(__file__).parent / "static"
 DATA = Path(os.environ.get("WHODUNIT_REVIEW", HOME))
@@ -74,6 +77,7 @@ def cases():
         if case["opened"] and len(reports) < 50:
             reports.append(case)
     return {
+        "store_url": store_url(),
         "cases": reports,
         "patrol": patrol,
         "busy": running or active_writer,
@@ -95,15 +99,53 @@ def backup_and_check(request: Request):
     return launch(request, "Back up and check now", fresh=True)
 
 
-def launch(request: Request, complaint: str, fresh=False):
+def authorize(request):
     if READONLY:
         raise HTTPException(403, "Read-only evidence copy")
     if request.headers.get("x-whodunit") != "board" or urlsplit(
         request.headers.get("origin", "")
     ).netloc != request.headers.get("host"):
         raise HTTPException(403, "Use the case board")
+
+
+def store_url():
+    path = HOME.parent / "store-url.txt"
+    return os.environ.get(
+        "WHODUNIT_STORE_URL", path.read_text().strip() if path.exists() else ""
+    )
+
+
+class Website(BaseModel):
+    url: str = Field(max_length=512)
+
+
+@app.post("/api/website")
+def website(request: Request, body: Website):
+    authorize(request)
+    try:
+        host, path = target(body.url)
+        if store_url() and (host, path) == target(store_url()):
+            return launch(request, "Check checkout on the connected store", fresh=True)
+        return inspect_page(body.url)
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from e
+    except (OSError, http.client.HTTPException) as e:
+        raise HTTPException(
+            502, "Page unavailable from this network. No checkout was attempted."
+        ) from e
+
+
+def launch(request: Request, complaint: str, fresh=False):
+    authorize(request)
     if len(complaint) < 3:
         raise HTTPException(422, "Enter a checkout complaint.")
+    if re.search(r"@|\bsk-[\w-]+|\d{7,}|\b(password|secret|token)\b", complaint, re.IGNORECASE):
+        raise HTTPException(
+            422, "Remove credentials and customer information before filing a case."
+        )
+    reason = preflight(complaint) if not fresh else None
+    if reason:
+        raise HTTPException(422, reason)
     result = queue.Queue()
 
     def worker():

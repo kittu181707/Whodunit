@@ -45,7 +45,9 @@ function portrait(c, i, closed) {
   const status =
     c.status === "unproven" || (closed && c.status === "pending")
       ? "No finding"
-      : c.status;
+      : c.status === "guilty"
+        ? "Lab fix verified"
+        : c.status;
   return (
     '<article class="card"><i class="pin"></i><div class="photo"><svg aria-hidden="true"><use href="/static/portraits.svg#p' +
     (i % 4) +
@@ -55,8 +57,7 @@ function portrait(c, i, closed) {
     "<h3>" +
     esc(c.slug.split("-").map(title).join(" ")) +
     '</h3><div class="version">' +
-    esc(c.old) +
-    "<b>→</b>" +
+    (c.change === "added" ? "Added · " : esc(c.old) + "<b>→</b>") +
     esc(c.new) +
     "</div>" +
     '<span class="stamp ' +
@@ -103,7 +104,7 @@ function evidence(c) {
   );
   const fail = ready.find((r) => r.outcome === "fail" && r.config === "Latest");
   const fix = ready.find(
-    (r) => r.outcome === "pass" && r.config.startsWith("Revert"),
+    (r) => r.outcome === "pass" && /^(Revert|Remove) /.test(r.config),
   );
   const r =
     fail || ready.findLast((r) => r.config === "Latest") || ready.at(-1);
@@ -138,7 +139,9 @@ function evidence(c) {
       : '<p class="placeholder">Recordings appear after each checkout.</p>') +
     '</div><div class="trials"><div class="row"><h2>Experiment log</h2><small>' +
     c.runs.length +
-    " / 12</small></div>" +
+    " / " +
+    (c.budget || 12) +
+    "</small></div>" +
     c.runs.map(row).join("") +
     box(c.box, c.archived ? "View evidence in Box" : "Filing in Box") +
     "</div></aside>"
@@ -175,10 +178,14 @@ function report(c) {
   const closed = Boolean(c.verdict);
   const heading = closed
     ? {
-        solved: "Cause isolated",
+        solved:
+          c.interaction_verified === false
+            ? "Two lab fixes found"
+            : "Cause isolated",
         healthy: "Checkout passed",
         "could not reproduce": "Could not reproduce",
         inconclusive: "Inconclusive",
+        unsupported: "Outside scope",
       }[c.verdict] || "Review results"
     : "Investigating…";
   const snapshot = c.backups || [];
@@ -206,7 +213,7 @@ function report(c) {
     ' Lab-only checkouts</span><span class="meta">' +
     esc(
       c.stage === "Complete"
-        ? c.runs.some((r) => r.outcome === "unavailable")
+        ? !c.runs.length || c.runs.some((r) => r.outcome === "unavailable")
           ? "No checkout attempted"
           : c.kind +
             " test · " +
@@ -220,7 +227,7 @@ function report(c) {
   const suspects = c.cards.length
     ? '<div class="section"><h2>Suspect lineup</h2><small>' +
       c.cards.length +
-      ' plugin updates</small></div><div class="lineup">' +
+      ' plugin changes</small></div><div class="lineup">' +
       c.cards.map((card, i) => portrait(card, i, closed)).join("") +
       "</div>"
     : "";
@@ -273,17 +280,129 @@ function report(c) {
     '<div class="grid"><section>' +
     intro +
     suspects +
+    remedies(c) +
     notes +
     "</section>" +
     evidence(c) +
     "</div>"
   );
 }
+function remedies(c) {
+  if (!c.validated_alternatives?.length) return "";
+  return (
+    '<div class="notes"><h2>Review a lab result</h2>' +
+    c.validated_alternatives
+      .map(
+        (a) =>
+          "<p><b>" +
+          esc(a.slug) +
+          "</b> · " +
+          esc(a.from) +
+          " → " +
+          esc(a.to || "remove in lab") +
+          " · Passed trials " +
+          esc(a.trials.join(", ")) +
+          "</p>",
+      )
+      .join("") +
+    "<p>No store change has been made by this investigation. File replacement requires a separate owner decision in the store operator console. Plugin removals require manual review.</p></div>"
+  );
+}
+function answerQuestion(q, c, list) {
+  if (!c) return "No case evidence yet. Run a connected checkout check first.";
+  if (/history|before|previous|again/i.test(q)) {
+    const prior = list.filter(
+      (x) =>
+        x.id !== c.id &&
+        x.verdict === "solved" &&
+        x.cards.some(
+          (k) =>
+            k.status === "guilty" && c.cards.some((v) => v.slug === k.slug),
+        ),
+    );
+    return prior.length
+      ? prior.map((x) => fmt(x.started) + " · " + x.detail).join(" ")
+      : "No matching solved incident in the loaded case files.";
+  }
+  if (/change|update|plugin/i.test(q))
+    return (
+      c.unsupported?.join(", ") ||
+      c.cards
+        .map((k) => k.slug + " · " + (k.old || "added") + " → " + k.new)
+        .join(", ") ||
+      "No plugin changes recorded in this case."
+    );
+  if (/evidence|experiment|test|proof/i.test(q))
+    return (
+      c.runs.map((r) => r.n + ". " + r.config + " · " + r.outcome).join(" ") ||
+      "No experiments recorded."
+    );
+  if (/fix|repair|restore|undo/i.test(q))
+    return (
+      c.validated_alternatives
+        ?.map(
+          (a) =>
+            a.slug +
+            " · " +
+            a.from +
+            " → " +
+            (a.to || "remove in lab") +
+            " passed twice. Owner review required.",
+        )
+        .join(" ") || "No validated repair in this case."
+    );
+  if (/why|status|happen|fail|health|result|wrong|broke/i.test(q))
+    return fmt(c.started) + " · " + (c.detail || c.stage);
+  return "Ask what changed, why checkout failed, what was tested, which fix passed or whether it happened before.";
+}
+$("question").onsubmit = async (e) => {
+  e.preventDefault();
+  const q = $("query").value.trim(),
+    link = q.match(/https?:\/\/\S+/i);
+  if (!link) {
+    $("answer").textContent = answerQuestion(q, current, state.cases);
+    return;
+  }
+  $("ask").disabled = true;
+  $("answer").textContent = "Checking access…";
+  try {
+    const r = await fetch("/api/website", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Whodunit": "board" },
+      body: JSON.stringify({ url: link[0] }),
+    });
+    const d = await r.json();
+    if (!r.ok)
+      throw Error(typeof d.detail === "string" ? d.detail : "Check the URL.");
+    if (d.id) {
+      selected = d.id;
+      $("answer").textContent =
+        "Taking a fresh backup of the connected store. Follow the lab evidence below.";
+      await refresh();
+    } else
+      $("answer").textContent =
+        d.host +
+        " · HTTP " +
+        d.status +
+        " · " +
+        d.ms +
+        " ms · " +
+        (d.title || "No title received") +
+        ". Public page only. Checkout and plugins were not tested.";
+  } catch (error) {
+    $("answer").textContent = error.message;
+  } finally {
+    $("ask").disabled = false;
+  }
+};
 function render() {
   const list = [...state.cases, state.patrol].filter(Boolean);
   current = list.find((c) => c.id === selected) || list[0];
   $("store").textContent =
     current?.baseline?.selection.store || "WooCommerce store";
+  $("connected").textContent = state.store_url
+    ? "Connected shop · " + state.store_url
+    : "No store URL paired. Public checks never open a case.";
   $("backup").disabled = state.busy || state.readonly;
   $("backup").title = state.readonly
     ? "Read-only evidence copy"

@@ -72,7 +72,15 @@ class VerdictTest(unittest.TestCase):
                             [a["slug"] for a in c["cards"] if a["status"] == "guilty"],
                             list(group),
                         )
-                        self.assertEqual(len(c["runs"]), 4 + count * 2)
+                        extra = 2 if count == 3 and size == 2 else 0
+                        self.assertEqual(len(c["runs"]), 4 + count * 2 + extra)
+                        if extra:
+                            self.assertTrue(c["interaction_verified"])
+                            for r in c["runs"][-2:]:
+                                self.assertEqual(set(r["reverted"]), set(group))
+                        elif size == 2:
+                            self.assertFalse(c["interaction_verified"])
+                            self.assertIn("unconfirmed", c["detail"])
                         self.assertTrue(all(r["backup"] == "2" for r in c["runs"][2:]))
 
     def test_flaky(self):
