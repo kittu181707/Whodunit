@@ -278,8 +278,10 @@ function report(c) {
     (c.direct
       ? ""
       : "<p>If the latest checkout fails twice, the lab tests individual reversions while keeping the latest orders.</p>") +
-    (c.note && c.verdict !== "could not reproduce"
-      ? "<p><b>Model draft</b> · " + esc(c.note) + "</p>"
+    (c.note_source === "verifier" &&
+    c.note &&
+    c.verdict !== "could not reproduce"
+      ? "<p><b>Trial summary</b> · " + esc(c.note) + "</p>"
       : "") +
     "</details></div>";
   return (
@@ -314,7 +316,9 @@ function remedies(c) {
           (c.stage === "Complete" &&
           !state.readonly &&
           (!c.repair ||
-            ["pending", "awaiting check"].includes(c.repair.phase)) &&
+            ["pending", "switching", "awaiting check", "recovering"].includes(
+              c.repair.phase,
+            )) &&
           c.interaction_verified !== false &&
           c.cards.some(
             (k) => k.slug === a.slug && k.migration === false && k.old,
@@ -522,6 +526,33 @@ $("alerts").onclick = async () => {
   render();
   await refresh();
 };
+let pendingAlert = null;
+function notifyOwner(h) {
+  if (pendingAlert === h.alert) return;
+  pendingAlert = h.alert;
+  const failed = () => {
+    if (pendingAlert === h.alert) pendingAlert = null;
+    $("alerts").textContent = "Browser alerts unavailable";
+  };
+  try {
+    const notice = new Notification("Whodunit · " + h.state, {
+      body: "Open the private board to review the latest evidence.",
+      tag: h.alert,
+    });
+    notice.onshow = () => {
+      localStorage.setItem("alert-seen", h.alert);
+      pendingAlert = null;
+    };
+    notice.onerror = failed;
+    notice.onclick = () => {
+      window.focus();
+      moveTo(h.alert);
+      notice.close();
+    };
+  } catch {
+    failed();
+  }
+}
 function summary() {
   const h = state.health;
   if (!h || current?.scenario_origin) {
@@ -548,20 +579,16 @@ function summary() {
     "Notification" in window &&
     Notification.permission === "granted"
   ) {
-    try {
-      new Notification("Whodunit · " + h.state, {
-        body: "Open the private board to review the latest evidence.",
-        tag: h.alert,
-      });
-      localStorage.setItem("alert-seen", h.alert);
-    } catch {
-      $("alerts").textContent = "Browser alerts unavailable";
-    }
+    notifyOwner(h);
   }
 }
 function render() {
   const list = [...state.cases, state.patrol].filter(Boolean);
-  current = list.find((c) => c.id === selected) || list[0];
+  // A manual staging replay must not take over the paired shop on the next visit.
+  current =
+    list.find((c) => c.id === selected) ||
+    list.find((c) => !c.scenario_origin) ||
+    list[0];
   summary();
   if (state.conversation && current && conversationID !== current.id) {
     const id = current.id;
@@ -638,7 +665,7 @@ async function refresh() {
         localStorage.getItem("alerts") === "on")) &&
     (state.busy ||
       !current ||
-      ($("backup").disabled && !state.readonly) ||
+      ($("backup").disabled && !state.readonly && !current?.scenario_origin) ||
       (typeof localStorage !== "undefined" &&
         localStorage.getItem("alerts") === "on"))
   )

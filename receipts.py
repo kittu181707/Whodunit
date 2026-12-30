@@ -19,7 +19,9 @@ def fetch(box, case):
         "original files restored",
         "verified",
         "rejected",
+        "recovering",
         "awaiting check",
+        "switching",
         "pending",
     ]:
         name = phase.replace(" ", "-") + ".json"

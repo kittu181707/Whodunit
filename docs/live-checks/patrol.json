@@ -1,0 +1,126 @@
+{
+  "id": "20261230T125900Z-65e3",
+  "source": "nightly",
+  "current": "20261230T125902Z-current",
+  "verified_by": "20261230T114300Z-5ead",
+  "verdict": "solved",
+  "model": "OpenRouter / nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+  "validated_alternatives": [
+    {
+      "slug": "guest-offers",
+      "from": "1.1.0",
+      "to": "1.0.0",
+      "trials": [
+        5,
+        6
+      ]
+    }
+  ],
+  "elapsed_s": 172.68,
+  "retrieval_s": 6.28,
+  "capture_s": 11.9,
+  "note_source": "verifier",
+  "runs": [
+    {
+      "n": 1,
+      "config": "Control",
+      "reverted": [
+        "guest-offers"
+      ],
+      "attempt": 1,
+      "outcome": "pass",
+      "step": "Place order",
+      "totals": {
+        "before": "$18.00",
+        "total": "$16.20",
+        "receipt": "$16.20",
+        "discount": "-$1.80"
+      },
+      "restore_s": 4.01,
+      "seconds": 25.37
+    },
+    {
+      "n": 2,
+      "config": "Control",
+      "reverted": [
+        "guest-offers"
+      ],
+      "attempt": 2,
+      "outcome": "pass",
+      "step": "Place order",
+      "totals": {
+        "before": "$18.00",
+        "total": "$16.20",
+        "receipt": "$16.20",
+        "discount": "-$1.80"
+      },
+      "restore_s": 3.12,
+      "seconds": 21.14
+    },
+    {
+      "n": 3,
+      "config": "Latest",
+      "reverted": [],
+      "attempt": 1,
+      "outcome": "fail",
+      "step": "Apply coupon",
+      "totals": {
+        "before": "$18.00"
+      },
+      "restore_s": 2.97,
+      "seconds": 29.42
+    },
+    {
+      "n": 4,
+      "config": "Latest",
+      "reverted": [],
+      "attempt": 2,
+      "outcome": "fail",
+      "step": "Apply coupon",
+      "totals": {
+        "before": "$18.00"
+      },
+      "restore_s": 3.28,
+      "seconds": 31.98
+    },
+    {
+      "n": 5,
+      "config": "Revert P1",
+      "reverted": [
+        "guest-offers"
+      ],
+      "attempt": 1,
+      "outcome": "pass",
+      "step": "Place order",
+      "totals": {
+        "before": "$18.00",
+        "total": "$16.20",
+        "receipt": "$16.20",
+        "discount": "-$1.80"
+      },
+      "restore_s": 2.91,
+      "seconds": 23.12
+    },
+    {
+      "n": 6,
+      "config": "Revert P1",
+      "reverted": [
+        "guest-offers"
+      ],
+      "attempt": 2,
+      "outcome": "pass",
+      "step": "Place order",
+      "totals": {
+        "before": "$18.00",
+        "total": "$16.20",
+        "receipt": "$16.20",
+        "discount": "-$1.80"
+      },
+      "restore_s": 3.45,
+      "seconds": 22.03
+    }
+  ],
+  "files_read_back": 18,
+  "evidence_bytes": 7513146,
+  "source_sha256": "4d87242bc570420faa0d93b01efcfbe66b4d15fae7afb3ebadcfd5aace1cb1bd"
+}

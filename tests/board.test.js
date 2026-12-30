@@ -262,3 +262,67 @@ test("approval only exposed for a migration-free validated change", () => {
   c.cards[0].migration = null;
   assert.doesNotMatch(board(c).board.innerHTML, /Review in owner console/);
 });
+
+test("only a displayed notification counts as delivered", () => {
+  const notices = [];
+  const saved = new Map();
+  const label = {};
+  const context = vm.createContext({
+    Notification: class {
+      constructor(title, opts) {
+        notices.push(this);
+        this.title = title;
+        this.tag = opts.tag;
+      }
+    },
+    localStorage: { setItem: (name, value) => saved.set(name, value) },
+    $: () => label,
+  });
+  const code = readFileSync(join(__dirname, "../static/board.js"), "utf8");
+  vm.runInContext(
+    code.slice(
+      code.indexOf("let pendingAlert"),
+      code.indexOf("function summary()"),
+    ),
+    context,
+  );
+  const notify = () =>
+    context.notifyOwner({ alert: "case", state: "Checkout failed" });
+  notify();
+  notify();
+  assert.equal(notices.length, 1);
+  assert.equal(notices[0].tag, "case");
+  notices[0].onerror();
+  assert.equal(saved.has("alert-seen"), false);
+  notify();
+  assert.match(notices[1].title, /Checkout failed/);
+  notices[1].onshow();
+  assert.equal(saved.get("alert-seen"), "case");
+});
+
+test("legacy free-text drafts are hidden on failed cases", () => {
+  const c = sample();
+  c.note = "Unverified model draft";
+  assert.doesNotMatch(board(c).board.innerHTML, /Unverified model draft/);
+  c.note_source = "verifier";
+  c.note = "Of 6 lab attempts, 4 passed and 2 failed.";
+  assert.match(board(c).board.innerHTML, /4 passed and 2 failed/);
+});
+
+test("opening a paired shop after an import keeps the shop controls available", () => {
+  const imported = {
+    ...sample(),
+    id: "newer",
+    scenario_origin: "https://another.example",
+  };
+  const shop = { ...sample(), id: "paired" };
+  const page = board(imported, {
+    cases: [imported, shop],
+    store_url: "https://shop.example",
+    readonly: false,
+    busy: false,
+  });
+  assert.equal(page.backup.disabled, false);
+  assert.equal(page.open.disabled, false);
+  assert.doesNotMatch(page.board.innerHTML, /Isolated catalog replay/);
+});

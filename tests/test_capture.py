@@ -159,6 +159,22 @@ class GatewayRetry(unittest.TestCase):
                 gateway.call("url", body=body)
             self.assertEqual(request.call_count, attempts)
 
+    @patch("gateway.time.sleep")
+    @patch("gateway.http.client.HTTPConnection")
+    def test_dormant_box_get_waits_for_renewal(self, http, sleep):
+        reply = http.return_value.getresponse.return_value
+        reply.status = 500
+        reply.read.return_value = b'{"error":"gateway error: :oauth_unreachable"}'
+        url = gateway.GATEWAY + "/box/id/2.0/folders/0"
+        with self.assertRaises(gateway.GatewayError):
+            gateway.call(url)
+        self.assertEqual(sleep.call_count, 8)
+        self.assertGreaterEqual(sum(c.args[0] for c in sleep.call_args_list), 80)
+        sleep.reset_mock()
+        with self.assertRaises(gateway.GatewayError):
+            gateway.call(url, body=b"upload")
+        sleep.assert_not_called()
+
     @patch("gateway.http.client.HTTPSConnection")
     @patch("gateway.http.client.HTTPConnection")
     def test_get_redirect_preserves_limit(self, http, https):

@@ -26,6 +26,13 @@ class ReceiptTests(unittest.TestCase):
             "post_check": "fresh",
         }
         folder = box.folder("Repairs", "case")
+        for phase in ("pending", "switching", "awaiting check", "recovering"):
+            box.put(
+                folder,
+                phase.replace(" ", "-") + ".json",
+                json.dumps(row | {"phase": phase}).encode(),
+            )
+            self.assertEqual(fetch(box, case)["phase"], phase)
         box.put(folder, "verified.json", json.dumps(row).encode())
         self.assertTrue(fetch(box, case)["database_unchanged"])
         with self.assertRaises(ValueError):

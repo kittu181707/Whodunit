@@ -23,7 +23,7 @@ def exercise(a):
         call(["restore", "--yes", "v1"])
 
     buf = io.BytesIO()
-    script = "live_" + a.test + ".py"
+    script = "live_" + ("recovery" if a.test == "crash" else a.test) + ".py"
     with tarfile.open(mode="w:gz", fileobj=buf) as archive:
         for file in [
             *(ROOT / "lab").glob("*.py"),
@@ -32,7 +32,7 @@ def exercise(a):
             ROOT / "wordpress/whodunit/whodunit.php",
         ]:
             archive.add(file, arcname=file.name)
-        if a.test == "recovery":
+        if a.test in ("recovery", "crash"):
             for file in [
                 *(ROOT / "store").glob("*.py"),
                 ROOT / "gateway.py",
@@ -51,7 +51,8 @@ def exercise(a):
                 "bash",
                 "-lc",
                 "mkdir -p ~/whodunit/trial && cd ~/whodunit/trial && tar -xzf - && ../.venv/bin/python "
-                + script,
+                + script
+                + (" --crash" if a.test == "crash" else ""),
             ],
             buf.getvalue(),
         )
@@ -61,7 +62,7 @@ def exercise(a):
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
-    p.add_argument("test", choices=["export", "recovery"])
+    p.add_argument("test", choices=["export", "recovery", "crash"])
     p.add_argument("--org", required=True)
     p.add_argument("--fly", default="flyctl")
     p.add_argument("--exclusive-disposable-lab", required=True, action="store_true")

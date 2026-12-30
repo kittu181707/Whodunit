@@ -1,10 +1,13 @@
 """Run via python -m ops.import_store with reviewed packages and an existing Fly login."""
 
 import argparse
+import hashlib
 import io
 import json
+import secrets
 import subprocess
 import tarfile
+import tempfile
 from pathlib import Path
 
 from companion import PRIVATE
@@ -14,9 +17,11 @@ from scope import preflight
 REMOTE = """set -eu
 cd ~/whodunit/app
 umask 077
-d=$(mktemp -d)
-trap 'rm -f -- "$d/scenario.json" "$d/content.zip" "$d/request.json"; rmdir "$d"' EXIT
-tar -xzf - -C "$d"
+d=$1
+cd "$d"
+printf '%s  bundle.tgz\\n' "$2" | sha256sum --check --status
+tar -xzf bundle.tgz
+cd ~/whodunit/app
 ../.venv/bin/python -u -c '
 import json,sys
 from casebook import execute
@@ -52,6 +57,50 @@ def prepare(source, origin, packages, complaint):
     return buf.getvalue()
 
 
+def transfer(a, bundle):
+    """Stage a complete, owner-only file before allowing a Box write."""
+    fly = [a.fly, "sprites"]
+    target = ["-o", a.org, "-s", "whodunit-agent"]
+    directory = "/tmp/whodunit-import-" + secrets.token_hex(16)
+
+    def execute(script, *values, timeout=90):
+        subprocess.run(
+            [
+                *fly,
+                "exec",
+                *target,
+                "--timeout",
+                str(timeout) + "s",
+                "--no-port-forward",
+                "--",
+                "bash",
+                "-lc",
+                script,
+                "import",
+                directory,
+                *values,
+            ],
+            check=True,
+            timeout=timeout + 30,
+        )
+
+    execute('umask 077 && mkdir -- "$1"')
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "bundle.tgz"
+            path.write_bytes(bundle)
+            subprocess.run(
+                [*fly, "file", "push", *target, str(path), directory + "/bundle.tgz"],
+                check=True,
+                timeout=240,
+            )
+        execute(REMOTE, hashlib.sha256(bundle).hexdigest(), timeout=1800)
+    finally:
+        execute(
+            'cd "$1" && rm -f -- bundle.tgz scenario.json content.zip request.json && rmdir "$1"'
+        )
+
+
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("--fly", default="flyctl")
@@ -67,24 +116,4 @@ if __name__ == "__main__":
     bundle = prepare(a.export, a.origin, a.packages, a.complaint)
     print("Reviewed payload size", len(bundle), flush=True)
     if a.run:
-        subprocess.run(
-            [
-                a.fly,
-                "sprites",
-                "exec",
-                "-o",
-                a.org,
-                "-s",
-                "whodunit-agent",
-                "--timeout",
-                "30m",
-                "--stdin",
-                "--no-port-forward",
-                "--",
-                "bash",
-                "-lc",
-                REMOTE,
-            ],
-            input=bundle,
-            check=True,
-        )
+        transfer(a, bundle)

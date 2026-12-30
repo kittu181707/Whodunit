@@ -1,0 +1,80 @@
+{
+  "id": "20261230T130313Z-3641",
+  "source": "backup",
+  "current": "20261230T130313Z-current",
+  "verified_by": "20261230T114300Z-5ead",
+  "verdict": "healthy",
+  "model": "Browser verifier",
+  "elapsed_s": 101.81,
+  "retrieval_s": 7.21,
+  "capture_s": 8.0,
+  "runs": [
+    {
+      "n": 1,
+      "config": "Control",
+      "reverted": [],
+      "attempt": 1,
+      "outcome": "pass",
+      "step": "Place order",
+      "totals": {
+        "before": "$18.00",
+        "total": "$16.20",
+        "receipt": "$16.20",
+        "discount": "-$1.80"
+      },
+      "restore_s": 3.78,
+      "seconds": 22.69
+    },
+    {
+      "n": 2,
+      "config": "Control",
+      "reverted": [],
+      "attempt": 2,
+      "outcome": "pass",
+      "step": "Place order",
+      "totals": {
+        "before": "$18.00",
+        "total": "$16.20",
+        "receipt": "$16.20",
+        "discount": "-$1.80"
+      },
+      "restore_s": 2.7,
+      "seconds": 20.02
+    },
+    {
+      "n": 3,
+      "config": "Latest",
+      "reverted": [],
+      "attempt": 1,
+      "outcome": "pass",
+      "step": "Place order",
+      "totals": {
+        "before": "$18.00",
+        "total": "$16.20",
+        "receipt": "$16.20",
+        "discount": "-$1.80"
+      },
+      "restore_s": 2.62,
+      "seconds": 21.7
+    },
+    {
+      "n": 4,
+      "config": "Latest",
+      "reverted": [],
+      "attempt": 2,
+      "outcome": "pass",
+      "step": "Place order",
+      "totals": {
+        "before": "$18.00",
+        "total": "$16.20",
+        "receipt": "$16.20",
+        "discount": "-$1.80"
+      },
+      "restore_s": 2.76,
+      "seconds": 20.67
+    }
+  ],
+  "files_read_back": 12,
+  "evidence_bytes": 4768548,
+  "source_sha256": "e496955501ea9ee5c5f770c98b9de9b1b81e431f48ec5f261cf3720f5c84d523"
+}

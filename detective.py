@@ -121,7 +121,10 @@ def investigate(case, good, current, planner, history, play, save, *, budget=12)
                 c["id"] for c in cards if c["status"] == "guilty"
             ]
         if not first_check and facts.get("latest") == "fail":
+            facts["passed"] = sum(r["outcome"] == "pass" for r in case["runs"])
+            facts["failed"] = sum(r["outcome"] == "fail" for r in case["runs"])
             case["note"] = planner.report(facts)
+            case["note_source"] = "verifier"
         case["model"] = (
             "Browser verifier"
             if (manual or patrol) and planner.name == "Scripted verifier"

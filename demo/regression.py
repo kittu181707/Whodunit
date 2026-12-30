@@ -6,7 +6,15 @@ from store.backup import SITE, archive, run, schema, settings, sha
 
 
 def introduce():
-    if run("wp", "option", "get", "home").strip() != b"http://127.0.0.1:8080":
+    # A WP-CLI bootstrap can refresh theme caches before the experiment starts.
+    home = run(
+        "mariadb",
+        "whodunit",
+        "-NB",
+        "-e",
+        "SELECT option_value FROM wp_options WHERE option_name='home'",
+    )
+    if home.strip() != b"http://127.0.0.1:8080":
         raise ValueError("Disposable fixture only")
     target = SITE / "wp-content/plugins/guest-offers/offers.php"
     before = target.read_bytes()

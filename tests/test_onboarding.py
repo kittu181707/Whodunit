@@ -1,16 +1,20 @@
 import datetime as dt
 import io
 import json
+import subprocess
 import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 from test_verified_backups import MemoryBox
 
+from gateway import sha
 from onboarding import package, upload, validate
 from ops.assess_replay import assess
-from ops.import_store import prepare
+from ops.import_store import REMOTE, prepare, transfer
 from server import extension
 from snapshots import bundle, read_pair
 
@@ -62,6 +66,30 @@ class Onboarding(unittest.TestCase):
             )
         self.assertTrue(prepare(path, self.origin, self.root, "Guest checkout failed"))
 
+    @patch("ops.import_store.subprocess.run")
+    def test_full_upload_checked_before_extract(self, run):
+        payload = b"reviewed contents"
+        transfer(SimpleNamespace(org="test", fly="flyctl"), payload)
+        start, upload, launch, cleanup = [c.args[0] for c in run.call_args_list]
+        self.assertIn("umask 077", start[-3])
+        self.assertEqual(upload[2:4], ["file", "push"])
+        self.assertEqual(upload[-1], start[-1] + "/bundle.tgz")
+        self.assertEqual(launch[-1], sha(payload))
+        self.assertLess(REMOTE.index("sha256sum"), REMOTE.index("tar -xzf"))
+        self.assertEqual(cleanup[-1], start[-1])
+        self.assertIn("rmdir", cleanup[-3])
+
+    @patch("ops.import_store.subprocess.run")
+    def test_failed_upload_does_not_investigate(self, run):
+        run.side_effect = [None, subprocess.TimeoutExpired("flyctl", 240), None]
+        with self.assertRaises(subprocess.TimeoutExpired):
+            transfer(SimpleNamespace(org="test", fly="flyctl"), b"partial")
+        self.assertEqual(run.call_count, 3)
+        self.assertNotIn(
+            REMOTE, [s for call in run.call_args_list for s in call.args[0]]
+        )
+        self.assertIn("rmdir", run.call_args.args[0][-3])
+
     def test_private_import_without_sql(self):
         self.assertEqual(validate(self.scenario, self.origin), self.origin)
         box = NestedBox()
@@ -74,7 +102,7 @@ class Onboarding(unittest.TestCase):
             self.assertEqual(json.loads(z.read("scenario.json")), self.scenario)
 
     def test_unknown_fields_and_stale_export_rejected(self):
-        for patch in [
+        for change in [
             {"orders": []},
             {"timestamp": "2020-01-01T00:00:00Z"},
             {"origin": "https://other.example"},
@@ -82,7 +110,7 @@ class Onboarding(unittest.TestCase):
             {"products": [{"name": "test", "price": "3", "email": "a@b.com"}]},
         ]:
             with self.assertRaises(ValueError):
-                validate(self.scenario | patch, self.origin)
+                validate(self.scenario | change, self.origin)
 
     def test_illegal_member_and_missing_package(self):
         with zipfile.ZipFile(self.root / "plugins/checkout.1.zip", "a") as z:

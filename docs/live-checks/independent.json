@@ -1,0 +1,146 @@
+{
+  "source": "nightly",
+  "current": "blind-ef9513f2664b",
+  "verified_by": "20261230T114300Z-5ead",
+  "synthetic": true,
+  "reveal": {
+    "nonce": "2adee50966cf75a78768f19526c6d81d",
+    "faults": [
+      "change-08114ed32022",
+      "change-3d45ad243b73"
+    ]
+  },
+  "commitment": "15eafc44af0e3400babee6f0dfe94b529d95bc52456d395f817f2d0bd2f6c0ad",
+  "verdict": "inconclusive",
+  "model": "OpenRouter / nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free \u00b7 OpenRouter / nvidia/nemotron-3.5-super-vl:free",
+  "elapsed_s": 163.34,
+  "runs": [
+    {
+      "n": 1,
+      "config": "Control",
+      "reverted": [
+        "change-08114ed32022",
+        "change-3d45ad243b73"
+      ],
+      "attempt": 1,
+      "outcome": "pass",
+      "step": "Place order",
+      "totals": {
+        "before": "$18.00",
+        "total": "$16.20",
+        "receipt": "$16.20",
+        "discount": "-$1.80"
+      },
+      "restore_s": 3.01,
+      "seconds": 24.34
+    },
+    {
+      "n": 2,
+      "config": "Control",
+      "reverted": [
+        "change-08114ed32022",
+        "change-3d45ad243b73"
+      ],
+      "attempt": 2,
+      "outcome": "pass",
+      "step": "Place order",
+      "totals": {
+        "before": "$18.00",
+        "total": "$16.20",
+        "receipt": "$16.20",
+        "discount": "-$1.80"
+      },
+      "restore_s": 3.74,
+      "seconds": 24.06
+    },
+    {
+      "n": 3,
+      "config": "Latest",
+      "reverted": [],
+      "attempt": 1,
+      "outcome": "fail",
+      "step": "Check cart total",
+      "totals": {
+        "before": "$28.00"
+      },
+      "restore_s": 3.01,
+      "seconds": 17.9
+    },
+    {
+      "n": 4,
+      "config": "Latest",
+      "reverted": [],
+      "attempt": 2,
+      "outcome": "fail",
+      "step": "Check cart total",
+      "totals": {
+        "before": "$28.00"
+      },
+      "restore_s": 3.36,
+      "seconds": 16.86
+    },
+    {
+      "n": 5,
+      "config": "Remove P1",
+      "reverted": [
+        "change-08114ed32022"
+      ],
+      "attempt": 1,
+      "outcome": "fail",
+      "step": "Check cart total",
+      "totals": {
+        "before": "$19.00"
+      },
+      "restore_s": 2.34,
+      "seconds": 16.6
+    },
+    {
+      "n": 6,
+      "config": "Remove P1",
+      "reverted": [
+        "change-08114ed32022"
+      ],
+      "attempt": 2,
+      "outcome": "fail",
+      "step": "Check cart total",
+      "totals": {
+        "before": "$19.00"
+      },
+      "restore_s": 2.73,
+      "seconds": 22.43
+    },
+    {
+      "n": 7,
+      "config": "Remove P2",
+      "reverted": [
+        "change-3d45ad243b73"
+      ],
+      "attempt": 1,
+      "outcome": "fail",
+      "step": "Check cart total",
+      "totals": {
+        "before": "$27.00"
+      },
+      "restore_s": 2.73,
+      "seconds": 19.39
+    },
+    {
+      "n": 8,
+      "config": "Remove P2",
+      "reverted": [
+        "change-3d45ad243b73"
+      ],
+      "attempt": 2,
+      "outcome": "fail",
+      "step": "Check cart total",
+      "totals": {
+        "before": "$27.00"
+      },
+      "restore_s": 2.68,
+      "seconds": 20.31
+    }
+  ],
+  "files_read_back": 0,
+  "evidence_bytes": 0,
+  "source_sha256": "3febd3f434d5a4cf5c0775f0f7f4aa9bfa69944ff8b9e1f961a9541e62c45e6e"
+}

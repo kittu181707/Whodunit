@@ -26,6 +26,15 @@ class Companion(unittest.TestCase):
         self.c["runs"][1]["outcome"] = "error"
         self.assertEqual(health([self.c])["state"], "Needs review")
 
+    def test_filing_does_not_send_premature_review_alert(self):
+        self.c.update(stage="Filing evidence in Box", verdict="solved", archived=False)
+        for trial in self.c["runs"]:
+            trial["outcome"] = "fail"
+        self.assertIsNone(health([self.c])["alert"])
+        self.c.update(stage="Complete", archived=True)
+        self.assertEqual(health([self.c])["state"], "Checkout failed")
+        self.assertEqual(health([self.c])["alert"], self.c["id"])
+
     def test_unlisted_patrol_can_update_health(self):
         current = {"state": "Checkout failed", "last_pass": None, "id": "new"}
         answer = respond("Current status?", self.c, [self.c], [], status=current)

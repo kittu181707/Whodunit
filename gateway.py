@@ -13,7 +13,8 @@ LIMIT = 49_000_000
 
 
 class GatewayError(RuntimeError):
-    def __init__(self, status):
+    def __init__(self, status, *, renewing=False):
+        self.renewing = renewing
         self.status = status
         super().__init__(f"Gateway HTTP {status}")
 
@@ -21,17 +22,22 @@ class GatewayError(RuntimeError):
 def call(url, body=None, kind="application/json", limit=2_000_000):
     # The connector can return a transient 500 when a Sprite wakes up.
     # A POST may have committed even if the response failed. Never repeat it.
-    for attempt in range(3):
+    # The Box OAuth bridge can take over a minute to renew a dormant connection.
+    delays = (1, 2, 4, 8, 15, 20, 25, 30)
+    started = time.monotonic()
+    for attempt in range(len(delays) + 1):
         try:
             return request(url, body, kind, limit, 0)
         except GatewayError as error:
             if (
                 body is not None
                 or error.status not in {500, 502, 503, 504}
-                or attempt == 2
+                or attempt == len(delays)
+                or (attempt >= 2 and not error.renewing)
+                or time.monotonic() - started >= 120
             ):
                 raise
-            time.sleep(2**attempt)
+            time.sleep(delays[attempt])
 
 
 def request(url, body, kind, limit, redirects):
@@ -60,7 +66,13 @@ def request(url, body, kind, limit, redirects):
                 r.getheader("Location", ""), None, kind, limit, redirects + 1
             )
         if r.status not in (200, 201):
-            raise GatewayError(r.status)
+            renewing = (
+                r.status == 500
+                and body is None
+                and url.startswith(GATEWAY + "/box/")
+                and b"oauth_unreachable" in r.read(512)
+            )
+            raise GatewayError(r.status, renewing=renewing)
         data = r.read(limit + 1)
         if len(data) > limit:
             raise ValueError("Response exceeds limit")

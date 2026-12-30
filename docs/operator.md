@@ -38,9 +38,9 @@ python -m ops.import_store --org "$ORG" --origin https://shop.example \
   --complaint "Guest checkout fails"
 ```
 
-5. Append `--run` only for an approved transfer to Fly and Box. Each origin has a separate Box folder under Whodunit/Scenarios. The first unmodified checkout needs two matching passes. Export again after a change and supply the new packages. Open the returned case ID on the board.
+5. Append `--run` only for an approved transfer to Fly and Box. This requires Fly file-copy and exec access on the agent. The operator stages a private archive, verifies its SHA-256 before extraction and removes the temporary files afterward. If the connection fails check the board before retrying. Each origin has a separate Box folder under Whodunit/Scenarios. The first unmodified checkout needs two matching passes. Export again after a change and supply the new packages. Open the returned case ID on the board.
 
-The host must be a root HTTPS site, with one standalone theme and versioned directory plugins. WordPress and PHP must match the checkpoint. The agent uses the catalog on the lab database with its checkout settings. This cannot reproduce every merchant configuration, activation hook, tax, extension state, shipping rule or payment service. The export cannot establish production health or authorize a repair. A paired store with a verified backup service is needed for full snapshots. The exporter and lab were tested together in an isolated WooCommerce instance. An independent merchant's complete transfer through Box remains unverified.
+The host must be a root HTTPS site, with one standalone theme and versioned directory plugins. WordPress and PHP must match the checkpoint. The agent uses the catalog on the lab database with its checkout settings. This cannot reproduce every merchant configuration, activation hook, tax, extension state, shipping rule or payment service. The export cannot establish production health or authorize a repair. A paired store with a verified backup service is needed for full snapshots. A private staging WordPress installation supplied the tested admin exports. An independent merchant installation remains unverified.
 
 ## Reproduce the engineering checks
 
@@ -60,3 +60,14 @@ python -m ops.lab_check recovery --org "$ORG" --exclusive-disposable-lab
 ```
 
 If the controls fail or the joint installation works, retain that result. A shortened run lacks the eight observations required by the archived interaction check. On interruption, confirm that v1 is restored before returning the lab to the agent.
+
+
+### Optional WordPress administrator exercise
+
+This requires explicit permission to create a temporary lab administrator, sign in, install the exporter, change a generated test plugin and restore the disposable v1 checkpoint. Ensure no user or automation is running a case and reserve the lab for this entire exercise. The initial lock check is a preflight only. The exporter ZIP must match the reviewed source. Use a clean scenario namespace for the first reference and supply the exact authenticated lab URL. Only the site home metadata uses that origin. The test browser connects to WordPress over loopback.
+
+```sh
+python -m ops.admin_check --org "$ORG" --origin "$LAB_URL" --exporter /private/whodunit.zip --out /private/new-export --approved-disposable-login-and-reset
+```
+
+Review the exported catalog, offers and software archives. Use the import command above with `--packages /private/new-export` and the same lab origin. Run the initial.json import first, verify both receipts and confirm archival before running changed.json. Inspect both reports in Case files. The first site's directory and credentials are erased by restore. If the operator process is interrupted, inspect and restore the disposable checkpoint before further work. This test keeps the demo store separate from the lab scenario. Repeating with a new random plugin under a previously tested origin may trigger the removed-plugin guard.

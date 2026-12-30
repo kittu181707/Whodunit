@@ -40,7 +40,7 @@ def health(cases):
         if failed
         else "Needs review"
     )
-    if not latest.get("verdict"):
+    if latest.get("stage") not in {"Complete", "Archive pending", "Interrupted"}:
         state = "Checking checkout"
     elif latest.get("stage") != "Complete":
         state = "Needs review"

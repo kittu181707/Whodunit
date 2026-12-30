@@ -181,25 +181,16 @@ class Planner:
         return choice
 
     def report(self, facts):
-        answer = self.ask(
-            "Write a short plain English note to the shop owner in one or two sentences. Summarize only these facts about lab checkout. Never invent a cause, assign blame, or suggest a change. No heading.",
-            facts,
-        )
-        if (
-            answer
-            and len(answer) <= 340
-            and not re.search(
-                r"https?://|<|>|[;/]|delete|rollback|downgrade|restore|install|disable|upgrade|guilty",
-                answer,
-                re.IGNORECASE,
-            )
-        ):
-            if facts.get("latest") == "pass" and re.search(
-                r"fail(ed|ing)|broken|issue detected|conflict|unsuccessful",
-                answer,
-                re.IGNORECASE,
-            ):
-                return None
-            self.events.append("Model drafted the owner note.")
-            return answer
-        return None
+        """Use counted observations only. A model can confuse attempts with failures."""
+        if facts.get("latest") != "fail":
+            return None
+        counts = [facts.get(k) for k in ("checkouts", "passed", "failed")]
+        if not all(type(n) is int and n >= 0 for n in counts):
+            return None
+        total, passed, failed = counts
+        if not 2 <= failed <= total <= 12 or passed + failed > total:
+            return None
+        text = f"Of {total} lab attempts, {passed} passed and {failed} failed."
+        if total > passed + failed:
+            text += f" {total - passed - failed} could not be verified."
+        return text

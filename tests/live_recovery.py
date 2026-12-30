@@ -1,13 +1,15 @@
 """Disposable WooCommerce regression harness. No owner decision, store connection or Box."""
 
 import json
+import os
 import secrets
+import signal
 import subprocess
 import sys
 import time
 from pathlib import Path
 
-from store.repair import change, digest, fingerprint, finish
+from store.repair import change, digest, fingerprint, finish, swap
 
 SITE = Path.home() / "whodunit/site"
 
@@ -32,7 +34,13 @@ def orders():
     )
 
 
-def exercise():
+def crash_at_exchange(active, standby):
+    swap(active, standby)
+    # Force the worst window, between exchanging files and persisting the next phase.
+    os.kill(os.getpid(), signal.SIGKILL)
+
+
+def exercise(crash=False):
     if (
         Path.cwd() != SITE.parent / "trial"
         or wp("option", "get", "home") != "http://127.0.0.1:8080"
@@ -80,7 +88,19 @@ def exercise():
     }
     record = {"phase": "pending", "plan": plan}
     # Test-only decision against a random scratch directory on a disposable site.
-    change(folder, record, plugin, digest(plan), orders)
+    if crash:
+        pid = os.fork()
+        if pid == 0:
+            change(folder, record, plugin, digest(plan), orders, crash_at_exchange)
+            os._exit(3)
+        _, status = os.waitpid(pid, 0)
+        assert os.waitstatus_to_exitcode(status) == -signal.SIGKILL
+        record = json.loads((folder / "state.json").read_text())
+        assert record["phase"] == "switching" and record["approval"] == digest(plan)
+        assert record["plan"] == plan and orders() == first
+        print("Confirmed SIGKILL after exchange. Journal", record["phase"], flush=True)
+    else:
+        change(folder, record, plugin, digest(plan), orders)
     assert fingerprint(plugin) == plan["repair"]
     print(
         "After exchange",
@@ -110,4 +130,4 @@ def exercise():
 
 
 if __name__ == "__main__":
-    exercise()
+    exercise("--crash" in sys.argv)
