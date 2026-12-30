@@ -45,62 +45,45 @@ const nameOf = (c) =>
   c.source === "nightly"
     ? "Night patrol"
     : "Case #" + c.id.slice(-4).toUpperCase();
-function portrait(c, i, closed) {
+function plugin(c, closed) {
   const status =
     c.status === "unproven" || (closed && c.status === "pending")
       ? "No finding"
       : c.status === "guilty"
         ? "Lab fix verified"
         : c.status;
-  return (
-    '<article class="card"><i class="pin"></i><div class="photo"><svg aria-hidden="true"><use href="/static/portraits.svg#p' +
-    (i % 4) +
-    '"/></svg><small>' +
-    esc(c.id) +
-    "</small></div>" +
-    "<h3>" +
-    esc(c.slug.split("-").map(title).join(" ")) +
-    '</h3><div class="version">' +
-    (c.change === "added" ? "Added · " : esc(c.old) + "<b>→</b>") +
-    esc(c.new) +
-    "</div>" +
-    '<span class="stamp ' +
-    esc(c.status) +
-    '">' +
-    esc(status) +
-    "</span>" +
-    (c.migration === false
-      ? ""
-      : '<p class="fail">' +
-        (c.migration ? "Database migrated" : "Migration unknown") +
-        " · Review before reverting</p>") +
-    (c.prior ? "<p>Named in a past case</p>" : "") +
-    "</article>"
-  );
+  return `<article class="plugin"><div class="row"><h3>${esc(c.slug.split("-").map(title).join(" "))}</h3><span class="stamp ${esc(c.status)}">${esc(status)}</span></div>
+<p>${esc(c.id)} · ${c.change === "added" ? "Added" : esc(c.old) + " →"} ${esc(c.new)}</p>
+${c.migration === false ? "" : '<p class="fail">' + (c.migration ? "Database migrated" : "Migration unknown") + " · Review before reverting</p>"}
+${c.prior ? "<p>Named in a past case</p>" : ""}</article>`;
+}
+const tick = icon("m5 12 4 4L19 6");
+const arrow = icon("M9 5l7 7-7 7");
+function score(runs) {
+  if (!runs.length || runs.every((r) => r.outcome === "unavailable")) return "";
+  const total = runs.length;
+  const count = runs.filter((r) => r.outcome === "pass").length;
+  const segments = runs
+    .map(
+      (r, i) =>
+        `<circle class="${esc(r.outcome)}" cx="50" cy="50" r="43" pathLength="100" stroke-dasharray="${100 / total - (total === 1 ? 0 : 1.6)} 100" stroke-dashoffset="${(-100 * i) / total - 0.8}"/>`,
+    )
+    .join("");
+  return `<div class="score" aria-label="${count} of ${total} runs passed"><svg aria-hidden="true" viewBox="0 0 100 100">${segments}</svg><b>${count}/${total}</b><span>Passed</span></div>`;
 }
 function row(r) {
   const usable = ["pass", "fail"].includes(r.outcome);
-  return (
-    '<button class="trial" data-run="' +
-    r.n +
-    '" ' +
-    (usable ? "" : "disabled") +
-    '><span class="id">' +
-    String(r.n).padStart(2, "0") +
-    "</span>" +
-    esc(r.config) +
-    " · " +
-    r.attempt +
-    '<small class="' +
-    esc(r.outcome) +
-    '">' +
-    esc(r.outcome) +
-    '</small><span class="time">' +
-    (r.seconds ? Math.round(r.seconds) + "s" : "") +
-    "</span>" +
-    icon("M9 5l7 7-7 7") +
-    "</button>"
-  );
+  return `<button class="trial" data-run="${r.n}" ${usable ? "" : "disabled"}>
+<span class="id">${String(r.n).padStart(2, "0")}</span>
+<span class="config">${esc(r.config)} <small>Attempt ${esc(r.attempt)}</small></span>
+<span class="stamp ${esc(r.outcome)}">${r.outcome === "pass" ? tick + "Passed" : r.outcome === "fail" ? "Failed" : esc(r.outcome)}</span>
+<span class="time">${r.seconds ? Math.round(r.seconds) + "s" : "—"}</span>${arrow}</button>`;
+}
+function log(c) {
+  return `<div class="trials"><div class="row"><h2>Experiment log</h2><small>${c.runs.length} / ${c.budget || 12} runs</small></div>
+<div class="trial labels"><span>#</span><span>Configuration</span><span>Result</span><span class="time">Time</span></div>
+${c.runs.map(row).join("") || '<p class="placeholder">No experiments recorded.</p>'}
+${box(c.box, c.archived ? "View evidence in Box" : "Filing in Box")}</div>`;
 }
 function evidence(c) {
   const ready = c.runs.filter(
@@ -113,9 +96,10 @@ function evidence(c) {
   const r =
     fail || ready.findLast((r) => r.config === "Latest") || ready.at(-1);
   return (
-    '<aside><div class="reel"><div class="row"><h2>Video evidence</h2><small>' +
-    String(ready.length).padStart(2, "0") +
-    " clips</small></div>" +
+    '<div class="reel"><div class="row"><h2>Video evidence</h2><small>' +
+    ready.length +
+    (ready.length === 1 ? " clip" : " clips") +
+    "</small></div>" +
     (r
       ? '<button class="poster" data-run="' +
         r.n +
@@ -133,7 +117,7 @@ function evidence(c) {
         " · Attempt " +
         r.attempt +
         " · " +
-        esc(r.outcome) +
+        (r.outcome === "pass" ? "Passed" : "Failed") +
         "</span>" +
         (fix
           ? '<button class="watch" data-run="' +
@@ -141,14 +125,7 @@ function evidence(c) {
             '">Watch fix in lab <span>↗</span></button>'
           : "")
       : '<p class="placeholder">Recordings appear after each checkout.</p>') +
-    '</div><div class="trials"><div class="row"><h2>Experiment log</h2><small>' +
-    c.runs.length +
-    " / " +
-    (c.budget || 12) +
-    "</small></div>" +
-    c.runs.map(row).join("") +
-    box(c.box, c.archived ? "View evidence in Box" : "Filing in Box") +
-    "</div></aside>"
+    "</div>"
   );
 }
 function cartSummary(c) {
@@ -162,14 +139,14 @@ function cartSummary(c) {
     ["Order total", totals.receipt],
   ];
   return (
-    '<dl class="cart-summary">' +
+    '<div class="cart"><h2>Test cart</h2><dl class="cart-summary">' +
     rows
       .map(
         ([label, value]) =>
           "<div><dt>" + label + "</dt><dd>" + esc(value) + "</dd></div>",
       )
       .join("") +
-    "</dl>"
+    "</dl></div>"
   );
 }
 function backupTime(name) {
@@ -200,41 +177,19 @@ function report(c) {
       : c.source === "nightly"
         ? "Scheduled checkout test"
         : "“" + esc(c.complaint) + "”";
-  const intro =
-    '<article class="sheet"><div class="casehead"><span class="num">' +
-    nameOf(c) +
-    '</span><span class="meta">' +
-    fmt(c.started) +
-    "</span></div>" +
-    '<div class="watermark"><img src="/static/seal.svg" alt=""></div><div class="copy"><div class="quote">' +
-    caption +
-    "</div><h1>" +
-    heading +
-    "</h1><p>" +
-    esc(c.detail || c.stage) +
-    "</p></div>" +
-    '<div class="footrow"><span class="seal">' +
-    shield +
-    ' Lab-only checkouts</span><span class="meta">' +
-    esc(
-      c.stage === "Complete"
-        ? !c.runs.length || c.runs.some((r) => r.outcome === "unavailable")
-          ? "No checkout attempted"
-          : c.kind +
-            " test · " +
-            c.runs.filter((r) => r.outcome === "pass").length +
-            " of " +
-            c.runs.length +
-            " passed"
-        : c.stage,
-    ) +
-    "</span></div></article>";
+  const overview = !selected;
+  const noTest =
+    !c.runs.length || c.runs.every((r) => r.outcome === "unavailable");
+  const intro = `<article class="sheet">
+    <div class="copy"><div><div class="quote">${caption}</div><h2>${heading}</h2>
+    <p>${esc(c.detail || c.stage)}</p></div>${score(c.runs)}</div>
+    <div class="footrow"><span>${shield}Lab-only checkouts</span><span>${esc(c.stage === "Complete" ? (noTest ? "No checkout attempted" : c.elapsed_s ? Math.round(c.elapsed_s) + "s total" : c.stage) : c.stage)}</span></div></article>`;
   const suspects = c.cards.length
-    ? '<div class="section"><h2>Suspect lineup</h2><small>' +
+    ? '<div class="lineup"><div class="row"><h2>Plugin changes</h2><small>' +
       c.cards.length +
       (c.cards.length === 1 ? " plugin change" : " plugin changes") +
-      '</small></div><div class="lineup">' +
-      c.cards.map((card, i) => portrait(card, i, closed)).join("") +
+      "</small></div>" +
+      c.cards.map((card) => plugin(card, closed)).join("") +
       "</div>"
     : "";
   const snapshotLinks = [
@@ -257,7 +212,6 @@ function report(c) {
     '<div class="notes"><div class="row"><h2>Case notes</h2><small>' +
     esc(c.model || "Checking…") +
     "</small></div>" +
-    cartSummary(c) +
     "<p>" +
     esc(
       (c.events || []).filter((s) => !s.includes("drafted")).join(" ") ||
@@ -284,16 +238,11 @@ function report(c) {
       ? "<p><b>Trial summary</b> · " + esc(c.note) + "</p>"
       : "") +
     "</details></div>";
-  return (
-    '<div class="grid"><section>' +
-    intro +
-    suspects +
-    remedies(c) +
-    notes +
-    "</section>" +
-    evidence(c) +
-    "</div>"
-  );
+  return `<div class="casehead"><div><h2>${overview ? (c.scenario_origin ? "Scenario replay" : "Latest case") : "Case details"}</h2>
+<span class="num">#${esc(c.id.slice(-4).toUpperCase())}</span><span class="meta">${fmt(c.started)}</span></div>
+<button id="ask-case">${icon("M10 4q1 8 9 9-8 1-9 9-1-8-9-9 8-1 9-9ZM19 2v6m-3-3h6")}Ask Whodunit</button></div>
+<div class="grid"><section>${intro}${suspects}${remedies(c)}${log(c)}${notes}</section>
+<aside>${evidence(c)}${cartSummary(c)}</aside></div>`;
 }
 function remedies(c) {
   if (c.scenario_origin)
@@ -462,6 +411,7 @@ $("question").onsubmit = async (e) => {
       throw Error(typeof d.detail === "string" ? d.detail : "Check the URL.");
     if (d.id) {
       selected = d.id;
+      $("tools").close();
       $("answer").textContent =
         "Taking a fresh backup of the connected store. Follow the lab evidence below.";
       await refresh();
@@ -507,7 +457,10 @@ function showThread(id, rows) {
   $("thread").scrollTop = $("thread").scrollHeight;
 }
 $("thread").onclick = (e) => {
-  if (e.target.dataset.case) moveTo(e.target.dataset.case);
+  if (e.target.dataset.case) {
+    $("tools").close();
+    moveTo(e.target.dataset.case);
+  }
 };
 $("prompts").onclick = (e) => {
   if (e.target.tagName === "BUTTON") {
@@ -553,25 +506,112 @@ function notifyOwner(h) {
     failed();
   }
 }
+// Only observed checkouts on the paired store's latest plugins belong in this strip.
+function recentRuns(list) {
+  const unique = new Map(
+    list.filter((c) => !c.scenario_origin).map((c) => [c.id, c]),
+  );
+  return [...unique.values()]
+    .sort((a, b) => b.id.localeCompare(a.id))
+    .flatMap((c) =>
+      c.runs
+        .filter(
+          (r) => r.config === "Latest" && ["pass", "fail"].includes(r.outcome),
+        )
+        .reverse()
+        .map((r) => ({ c, r })),
+    )
+    .slice(0, 30)
+    .reverse()
+    .map(({ c, r }) => {
+      const label =
+        fmt(c.started) +
+        " · " +
+        nameOf(c) +
+        " · Latest " +
+        r.attempt +
+        " · " +
+        r.outcome;
+      return `<button data-id="${esc(c.id)}" class="${r.outcome}" title="${esc(label)}" aria-label="${esc(label)}"></button>`;
+    })
+    .join("");
+}
+function navigation(list) {
+  $("count").textContent = state.cases.length;
+  $("page-title").textContent = selected
+    ? current?.scenario_origin
+      ? "Scenario replay"
+      : nameOf(current)
+    : "Overview";
+  $("home").className = selected ? "" : "active";
+  $("patrol").className =
+    selected && state.patrol?.id === selected ? "active" : "";
+  $("history").className =
+    selected && state.patrol?.id !== selected ? "active" : "";
+  $("avatar").textContent = $("store")
+    .textContent.split(/\s+/)
+    .slice(0, 2)
+    .map((t) => t[0])
+    .join("")
+    .toUpperCase();
+  $("context").textContent = current
+    ? nameOf(current) +
+      " · " +
+      (current.scenario_origin || $("store").textContent)
+    : "Check a public page";
+  $("previous").hidden = !state.cases.length;
+  const recent = state.cases
+    .slice(0, 5)
+    .map(
+      (c) =>
+        `<button data-id="${esc(c.id)}" title="${esc(c.complaint)}"><span class="dot ${esc(c.verdict || "")}"></span><span>${esc(nameOf(c))}</span><small>${c.scenario_origin ? "Scenario" : c.source === "backup" ? "Backup" : c.source === "nightly" ? "Auto" : "Manual"}</small></button>`,
+    )
+    .join("");
+  if ($("recent").innerHTML !== recent) $("recent").innerHTML = recent;
+  const bars = recentRuns(list);
+  $("checks").hidden = !bars;
+  if ($("bars").innerHTML !== bars) $("bars").innerHTML = bars;
+}
 function summary() {
   const h = state.health;
+  $("bell").hidden = !h || !!current?.scenario_origin;
   if (!h || current?.scenario_origin) {
     $("health").hidden = true;
     return;
   }
   $("health").hidden = false;
   $("condition").textContent = h.state;
-  $("verified").textContent = h.last_pass
+  $("verified").innerHTML = h.last_pass
     ? fmt(h.last_pass)
+        .split(", ")
+        .map((part) => "<span>" + esc(part) + "</span>")
+        .join(" ")
     : "No verified backup yet";
-  $("health").className = h.alert ? "attention" : "";
+  $("health").className = h.alert
+    ? "attention"
+    : h.state === "Checkout passed"
+      ? "healthy"
+      : "";
+  $("notice").textContent =
+    h.state +
+    (h.time ? " · " + fmt(h.time) : "") +
+    ". Browser alerts work while this dashboard is open.";
+  $("bell").className = h.alert ? "attention" : "";
   const enabled =
     typeof localStorage !== "undefined" &&
     localStorage.getItem("alerts") === "on";
-  $("alerts").hidden = state.readonly || !("Notification" in window);
+  $("alerts").hidden =
+    state.readonly ||
+    typeof window === "undefined" ||
+    !("Notification" in window);
   $("alerts").textContent = enabled
     ? "Mute browser alerts"
     : "Enable browser alerts";
+  if (!$("alerts").hidden && Notification.permission === "denied") {
+    $("notice").textContent +=
+      " Notifications are blocked in this browser’s site settings.";
+    $("alerts").hidden = true;
+  }
   if (
     enabled &&
     h.alert &&
@@ -583,12 +623,15 @@ function summary() {
   }
 }
 function render() {
-  const list = [...state.cases, state.patrol].filter(Boolean);
+  const list = [...state.cases, state.patrol]
+    .filter(Boolean)
+    .sort((a, b) => b.id.localeCompare(a.id));
   // A manual staging replay must not take over the paired shop on the next visit.
   current =
     list.find((c) => c.id === selected) ||
     list.find((c) => !c.scenario_origin) ||
     list[0];
+  if (current?.id !== selected) selected = null;
   summary();
   if (state.conversation && current && conversationID !== current.id) {
     const id = current.id;
@@ -633,18 +676,16 @@ function render() {
       : "Open a new case";
   const p = state.patrol;
   $("patrol").disabled = !p || !!current?.scenario_origin;
-  $("patrol").innerHTML = p
-    ? '<i class="dot ' +
-      (p.verdict === "healthy" ? "" : "amber") +
-      '"></i> Night patrol · ' +
-      esc(p.verdict || "running")
+  $("patrol").title = p
+    ? "Night patrol · " + (p.verdict || "running")
     : "No patrol yet";
-  const key = JSON.stringify(current);
+  navigation(list);
+  const key = JSON.stringify([current, selected, state.readonly]);
   if (rendered !== key) {
     rendered = key;
     $("board").innerHTML = current
       ? report(current)
-      : '<article class="sheet"><small>No cases yet</small><h1>Check your checkout.</h1><p>Open a new case to replay the latest Box backup in the lab.</p><br></article>';
+      : '<article class="sheet empty"><h2>No cases yet</h2><p>Open a new case to test the connected checkout in the lab.</p></article>';
   }
 }
 async function refresh() {
@@ -653,11 +694,16 @@ async function refresh() {
     const response = await fetch("/api/board");
     if (!response.ok) throw Error("Connection failed");
     state = await response.json();
+    if ($("backup-error").textContent === "Connection lost. Reconnecting…")
+      $("backup-error").hidden = true;
     render();
   } catch {
-    $("patrol").textContent = "Reconnecting…";
+    $("backup-error").hidden = false;
+    $("backup-error").textContent = "Connection lost. Reconnecting…";
     if (!current)
       $("board").textContent = "Waiting for a private connection to the agent…";
+    timer = setTimeout(refresh, 10000);
+    return;
   }
   if (
     (!document.hidden ||
@@ -673,31 +719,59 @@ async function refresh() {
 }
 function moveTo(id) {
   selected = id;
-  if (typeof history !== "undefined") history.replaceState(null, "", "#" + id);
+  if (typeof history !== "undefined")
+    history.replaceState(null, "", id ? "#" + id : "/");
   render();
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 $("patrol").onclick = () => moveTo(state.patrol.id);
-$("history").onclick = () => {
+function filterCases() {
+  const term = $("filter").value.trim().toLowerCase();
+  const normalized = (text) => text.toLowerCase().replaceAll("-", " ");
   $("files").innerHTML =
     state.cases
+      .filter((c) =>
+        normalized(
+          [
+            c.id,
+            nameOf(c),
+            c.complaint,
+            c.source,
+            c.scenario_origin,
+            c.verdict,
+            ...c.cards.map((v) => v.slug),
+          ].join(" "),
+        ).includes(normalized(term)),
+      )
       .map(
         (c) =>
           '<button class="file" data-id="' +
           esc(c.id) +
           '"><span><small>' +
-          nameOf(c) +
+          esc(nameOf(c)) +
+          (c.source === "nightly"
+            ? " #" + esc(c.id.slice(-4).toUpperCase())
+            : "") +
           (c.scenario_origin ? " · " + esc(c.scenario_origin) : "") +
           " · " +
           fmt(c.started) +
           "</small>" +
           esc(c.complaint) +
-          "<br>" +
+          '</span><span class="stamp ' +
+          esc(c.verdict) +
+          '">' +
           esc(title(c.verdict || "running")) +
-          "</span>→</button>",
+          "</span></button>",
       )
-      .join("") || "<p>No complaints filed yet.</p>";
+      .join("") ||
+    (term ? "<p>No matching cases.</p>" : "<p>No cases yet.</p>");
+}
+$("filter").oninput = filterCases;
+$("history").onclick = $("search").onclick = () => {
+  $("filter").value = "";
+  filterCases();
   $("drawer").showModal();
+  $("filter").focus();
 };
 $("files").onclick = (e) => {
   const b = e.target.closest("[data-id]");
@@ -706,6 +780,48 @@ $("files").onclick = (e) => {
     moveTo(b.dataset.id);
   }
 };
+$("home").onclick = () => moveTo(null);
+$("recent").onclick = $("bars").onclick = (e) => {
+  const b = e.target.closest("[data-id]");
+  if (b) moveTo(b.dataset.id);
+};
+$("assistant").onclick = () => {
+  $("tools").showModal();
+  $("query").focus();
+};
+$("settings").onclick = () => $("connection").showModal();
+$("bell").onclick = () => $("notifications").showModal();
+function menu(open) {
+  $("sidebar").classList.toggle("visible", open);
+  $("menu").setAttribute("aria-expanded", String(open));
+  $("overlay").hidden = !open;
+  if (open) $("home").focus();
+}
+if (typeof window !== "undefined") {
+  window
+    .matchMedia("(max-width: 1000px)")
+    .addEventListener("change", () => menu(false));
+}
+$("menu").onclick = () => menu($("overlay").hidden);
+$("overlay").onclick = () => menu(false);
+$("sidebar").onclick = (e) => {
+  if (e.target.closest("button")) menu(false);
+};
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !$("overlay").hidden) {
+    menu(false);
+    $("menu").focus();
+  }
+  if (
+    (e.ctrlKey || e.metaKey) &&
+    e.key.toLowerCase() === "k" &&
+    !document.querySelector("dialog[open]")
+  ) {
+    e.preventDefault();
+    menu(false);
+    $("search").click();
+  }
+});
 $("backup").onclick = async () => {
   if ($("backup").disabled || state.readonly || state.busy) return;
   $("backup").disabled = $("open").disabled = true;
@@ -734,13 +850,23 @@ $("open").onclick = () => {
 document.querySelectorAll("dialog").forEach((d) => {
   d.querySelector(".x").onclick = () => d.close();
   d.onclick = (e) => {
-    if (e.target === d && e.clientX < d.getBoundingClientRect().left) d.close();
+    const r = d.getBoundingClientRect();
+    if (
+      e.target === d &&
+      (e.clientX < r.left ||
+        e.clientX > r.right ||
+        e.clientY < r.top ||
+        e.clientY > r.bottom)
+    )
+      d.close();
   };
 });
 $("player").onclose = () => {
   $("screen").replaceChildren();
 };
 $("board").onclick = (e) => {
+  if (e.target.closest("#ask-case")?.id === "ask-case")
+    return $("assistant").click();
   const b = e.target.closest("[data-run]");
   if (!b) return;
   const r = current.runs.find((x) => x.n === Number(b.dataset.run));

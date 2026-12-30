@@ -4,105 +4,195 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Whodunit · Checkout detective</title>
+    <link rel="stylesheet" href="/static/base.css" />
     <link rel="stylesheet" href="/static/board.css" />
     <link rel="icon" type="image/svg+xml" href="/static/mark.svg" />
     <script defer src="/static/board.js"></script>
   </head>
   <body>
-    <header>
-      <div class="wrap top">
-        <a class="brand" href="/"
-          ><img src="/static/mark.svg" alt="" />Whodunit</a
-        >
-        <span class="divider"></span
-        ><span class="strap">Checkout detective</span>
-        <button class="history" id="history">
-          <svg viewBox="0 0 24 24">
-            <path d="M4 7a9 9 0 1 1-1 9M4 2v6h6m2-1v6l4 2" /></svg
-          >Case files
-        </button>
-        <button class="gold" id="open"><span>＋</span> New case</button>
-      </div>
-    </header>
-    <main class="wrap">
-      <div class="toolbar">
-        <div>
-          <svg viewBox="0 0 24 24">
-            <path
-              d="M3 10v11h18V10M2 9l3-6h14l3 6c0 4-5 4-5 0 0 4-5 4-5 0 0 4-5 4-5 0 0 4-5 4-5 0M9 21v-6h6v6"
-            />
-          </svg>
-          <span id="store">WooCommerce store</span>
-        </div>
-        <button id="patrol" class="plain" disabled>Checking patrol…</button>
-        <button class="dark" id="backup" disabled>
+    <header class="top">
+      <button
+        id="menu"
+        aria-label="Open navigation"
+        aria-controls="sidebar"
+        aria-expanded="false"
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M3 6h18M3 12h18M3 18h18" />
+        </svg>
+      </button>
+      <a class="brand" href="/"
+        ><img src="/static/mark.svg" alt="" />Whodunit</a
+      >
+      <button id="search" aria-label="Search case files">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path
+            d="M16 16l5 5M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0"
+          /></svg
+        ><span>Search case files</span><kbd>Ctrl K</kbd>
+      </button>
+      <div class="account">
+        <button id="bell" aria-label="Checkout alerts">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path
-              d="M6 18a5 5 0 0 1 0-10 7 7 0 0 1 13 1 4.5 4.5 0 0 1 0 9M12 21V9m-4 4 4-4 4 4"
+              d="M5 10a7 7 0 0 1 14 0c0 5 2 5 2 7H3c0-2 2-2 2-7M10 20q2 3 4 0"
             />
-          </svg>
-          <span id="backup-label">Back up and check now</span>
+          </svg></button
+        ><span id="avatar">W</span><span id="store">WooCommerce store</span>
+      </div>
+    </header>
+    <button id="overlay" hidden aria-label="Close navigation"></button>
+    <nav id="sidebar" aria-label="Workspace">
+      <button id="home">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path
+            d="m3 10 9-7 9 7v9a2 2 0 0 1-2 2h-4v-7H9v7H5a2 2 0 0 1-2-2z"
+          /></svg
+        >Overview
+      </button>
+      <button id="history">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path
+            d="M3 6q0-2 2-2h5l2 3h7q2 0 2 2v9q0 2-2 2H5q-2 0-2-2zM3 10h18"
+          /></svg
+        >Case files<span id="count"></span>
+      </button>
+      <button id="patrol" disabled>
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M21 13.2A9 9 0 1 1 10.8 3 7.7 7.7 0 0 0 21 13.2Z" /></svg
+        >Night patrol
+      </button>
+      <button id="assistant">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M10 4q1 8 9 9-8 1-9 9-1-8-9-9 8-1 9-9ZM19 2v6m-3-3h6" /></svg
+        >Ask Whodunit
+      </button>
+      <div id="previous">
+        <h2>Recent cases</h2>
+        <div id="recent"></div>
+      </div>
+      <div class="navbottom">
+        <button id="settings">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              d="M15 7l4-4m-1 7 4-4M8 10l5-5 7 7-5 5q-4 4-8 0t1-7ZM6 18l-4 4"
+            /></svg
+          >Store connection
         </button>
+        <span
+          ><svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3m-4 4v3" /></svg
+          >Private workspace</span
+        >
       </div>
-      <p role="alert" id="backup-error" hidden></p>
-      <div id="health" hidden>
-        <div>
-          <small>Last observed checkout</small><strong id="condition"></strong>
+    </nav>
+    <main>
+      <div class="wrap">
+        <div class="toolbar">
+          <h1 id="page-title">Overview</h1>
+          <div class="actions">
+            <button id="backup" disabled>
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  d="M6 18a5 5 0 0 1 0-10 7 7 0 0 1 13 1 4.5 4.5 0 0 1 0 9M12 21V9m-4 4 4-4 4 4"
+                /></svg
+              ><span id="backup-label">Back up and check now</span>
+            </button>
+            <button class="dark" id="open">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M5 12h14M12 5v14" /></svg
+              >New case
+            </button>
+          </div>
         </div>
-        <div>
-          <small>Last verified pass</small><strong id="verified"></strong>
+        <p role="alert" id="backup-error" hidden></p>
+        <section id="health" hidden aria-label="Connected store health">
+          <div>
+            <h2>
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M2 12h5l3-9 4 18 3-9h5" /></svg
+              >Latest store status
+            </h2>
+            <strong id="condition"></strong>
+          </div>
+          <div>
+            <h2>
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  d="M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 7v5l3 2"
+                /></svg
+              >Last verified pass
+            </h2>
+            <strong id="verified"></strong>
+          </div>
+          <div id="checks">
+            <h2>
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 19V9m5 10V4m6 15v-7m5 7V6" /></svg
+              >Recent checkout runs
+            </h2>
+            <div id="bars"></div>
+          </div>
+        </section>
+        <div id="board" aria-live="polite">
+          <p class="loading">Opening your latest case…</p>
         </div>
-        <button class="plain" id="alerts">Enable browser alerts</button>
+        <footer>
+          Whodunit &nbsp;·&nbsp; WooCommerce lab &nbsp;·&nbsp; Fly Sprites + Box
+        </footer>
       </div>
-      <details id="tools">
-        <summary>Ask Whodunit or check a website</summary>
-        <p id="connected"></p>
-        <details class="export">
-          <summary>Connect a different WooCommerce store</summary>
-          <p>
-            For authorized staging stores,
-            <a href="/wordpress/whodunit.zip">download the WordPress exporter</a
-            >. Install it in WordPress and open Tools → Whodunit. Review your
-            export with your operator, then import it with the matching reviewed
-            software packages. A scenario includes up to 20 virtual products and
-            general coupon rules. It excludes orders, passwords, payment
-            settings and original coupon codes.
-          </p>
-          <p>
-            This is a manual, isolated replay. Refresh it with a new export
-            after software changes. Store repairs stay disabled.
-          </p>
-        </details>
-        <div id="thread" aria-live="polite"></div>
-        <div id="prompts">
-          <button>What changed?</button
-          ><button>Has this happened before?</button
-          ><button>Which fix passed?</button
-          ><button>Are my orders safe?</button>
-        </div>
-        <form id="question">
-          <input
-            id="query"
-            maxlength="512"
-            aria-label="Website or question"
-            required
-            placeholder="https://… or What changed?"
-          />
-          <button class="dark" type="submit" id="ask">Ask Whodunit</button>
-        </form>
-        <p id="answer" role="status">
-          Only the connected store can run lab tests. Other HTTPS links get one
-          public page check.
+    </main>
+    <dialog id="notifications">
+      <button class="x" aria-label="Close">×</button>
+      <h2>Checkout alerts</h2>
+      <p id="notice"></p>
+      <button id="alerts" hidden>Enable browser alerts</button>
+    </dialog>
+    <dialog id="connection">
+      <button class="x" aria-label="Close">×</button>
+      <h2>Store connection</h2>
+      <p id="connected"></p>
+      <details class="export">
+        <summary>Connect a different WooCommerce store</summary>
+        <p>
+          For authorized staging stores,
+          <a href="/wordpress/whodunit.zip">download the WordPress exporter</a>.
+          Install it in WordPress and open Tools → Whodunit. Review your export
+          with your operator, then import it with the matching reviewed software
+          packages. A scenario includes up to 20 virtual products and general
+          coupon rules. It excludes orders, passwords, payment settings and
+          original coupon codes.
+        </p>
+        <p>
+          This is a manual, isolated replay. Refresh it with a new export after
+          software changes. Store repairs stay disabled.
         </p>
       </details>
-      <div id="board" aria-live="polite">
-        <p class="loading">Opening the latest case file…</p>
+    </dialog>
+    <dialog id="tools">
+      <button class="x" aria-label="Close">×</button>
+      <h2>Ask Whodunit</h2>
+      <p id="context"></p>
+      <div id="thread" aria-live="polite"></div>
+      <div id="prompts">
+        <button>What changed?</button><button>Has this happened before?</button
+        ><button>Which fix passed?</button><button>Are my orders safe?</button>
       </div>
-      <footer>
-        <span>WHODUNIT &nbsp; / &nbsp; WOOCOMMERCE LAB</span
-        ><span>Private workspace · Fly Sprites + Box</span>
-      </footer>
-    </main>
+      <form id="question">
+        <input
+          id="query"
+          maxlength="512"
+          aria-label="Website or question"
+          required
+          placeholder="https://… or What changed?"
+        />
+        <button class="dark" type="submit" id="ask">Ask Whodunit</button>
+      </form>
+      <p id="answer" role="status">
+        Only the connected store can run lab tests. Other HTTPS links get one
+        public page check.
+      </p>
+    </dialog>
     <dialog id="new">
       <form id="complaint">
         <button class="x" type="button" aria-label="Close">×</button
@@ -135,6 +225,13 @@
       <button class="x" aria-label="Close">×</button
       ><small>Private archive</small>
       <h2>Case files</h2>
+      <input
+        id="filter"
+        type="search"
+        placeholder="Search by case, plugin or result"
+        aria-label="Filter cases"
+        autocomplete="off"
+      />
       <div id="files"></div>
     </dialog>
     <dialog id="player">

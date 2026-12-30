@@ -326,3 +326,40 @@ test("opening a paired shop after an import keeps the shop controls available", 
   assert.equal(page.open.disabled, false);
   assert.doesNotMatch(page.board.innerHTML, /Isolated catalog replay/);
 });
+
+test("recent checkout history counts only distinct paired Latest attempts", () => {
+  const c = sample();
+  c.runs = [
+    { n: 1, attempt: 1, config: "Control", outcome: "pass" },
+    { n: 2, attempt: 1, config: "Latest", outcome: "fail" },
+    { n: 3, attempt: 2, config: "Latest", outcome: "pass" },
+    { n: 4, attempt: 1, config: "Revert P1", outcome: "pass" },
+    { n: 5, attempt: 3, config: "Latest", outcome: "error" },
+  ];
+  const other = { ...c, id: "other", scenario_origin: "https://other.example" };
+  const page = board(c, { cases: [other, c], patrol: c });
+  const bars = page.bars.innerHTML;
+  assert.equal(bars.match(/<button/g).length, 2);
+  assert.doesNotMatch(bars, /other|Control|Revert|error/);
+  assert.match(bars, /class="fail".*class="pass"/);
+  assert.match(page.board.innerHTML, /3 of 5 runs passed/);
+});
+test("archive filters case-insensitively, escapes complaints and handles empty results", () => {
+  const c = sample();
+  c.complaint = "<broken>";
+  c.cards = [{ slug: "one-two", status: "pending" }];
+  const page = board(c);
+  page.filter.value = "One Two";
+  page.filter.oninput();
+  assert.match(page.files.innerHTML, /&lt;broken&gt;/);
+  page.filter.value = "missing";
+  page.filter.oninput();
+  assert.match(page.files.innerHTML, /No matching cases/);
+});
+test("empty workspace hides history and avoids invented trial counts", () => {
+  const page = board(null, { cases: [], health: { state: "No check yet" } });
+  assert.equal(page.checks.hidden, true);
+  assert.equal(page.previous.hidden, true);
+  assert.match(page.board.innerHTML, /No cases yet/);
+  assert.doesNotMatch(page.board.innerHTML, /Passed/);
+});

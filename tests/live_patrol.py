@@ -32,8 +32,10 @@ def observe(port, output, channel):
             old = (initial["patrol"] or {}).get("id")
             assert not initial["readonly"] and not initial["busy"]
             assert initial["health"]["state"] == "Checkout passed"
+            page.locator("#bell").click()
             page.locator("#alerts").click()
             expect(page.locator("#alerts")).to_have_text("Mute browser alerts")
+            page.locator("#notifications .x").click()
             print("Listening for new patrol", old, flush=True)
             (output / "ready").touch()
             deadline = time.monotonic() + 1000

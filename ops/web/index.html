@@ -4,12 +4,17 @@
     <meta charset="utf-8" />
     <title>Whodunit · Owner controls</title>
     <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <link rel="stylesheet" href="/static/base.css" />
+    <link rel="icon" type="image/svg+xml" href="/static/mark.svg" />
     <link rel="stylesheet" href="/assets/owner.css" />
     <script defer src="/assets/owner.js"></script>
   </head>
   <body>
+    <header class="top">
+      <span class="brand"><img src="/static/mark.svg" alt="" />Whodunit</span
+      ><span>Owner controls</span>
+    </header>
     <main>
-      <header>Whodunit <span>Owner controls</span></header>
       <section>
         <small id="org"></small>
         <h1>Review a repair</h1>
@@ -22,7 +27,7 @@
           ><label>Plugin directory<input id="slug" autocomplete="off" /></label>
         </div>
         <div class="buttons">
-          <button id="prepare">Prepare proposal</button
+          <button class="dark" id="prepare">Prepare proposal</button
           ><button class="light" id="status">Read store journal</button>
         </div>
         <p id="step" role="status"></p>
@@ -47,7 +52,7 @@
               compatibility.</label
             >
             <div class="buttons">
-              <button id="approve">Approve and verify</button
+              <button class="dark" id="approve">Approve and verify</button
               ><button class="light" id="reject">Reject</button
               ><button id="recover" hidden>Recover original files</button>
             </div>

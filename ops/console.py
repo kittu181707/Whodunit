@@ -75,6 +75,12 @@ def create_app(org, fly, run=owner.main):
     def index():
         return FileResponse(ROOT / "index.html")
 
+    @app.get("/static/{asset}")
+    def interface(asset: str):
+        if asset not in {"base.css", "inter.woff2", "inter-license.txt", "mark.svg"}:
+            raise HTTPException(404)
+        return FileResponse(ROOT.parents[1] / "static" / asset)
+
     @app.get("/state")
     def status():
         with lock:
