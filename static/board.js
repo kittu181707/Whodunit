@@ -45,22 +45,99 @@ const nameOf = (c) =>
   c.source === "nightly"
     ? "Night patrol"
     : "Case #" + c.id.slice(-4).toUpperCase();
-function plugin(c, closed) {
+const words = {
+  wp: "WP",
+  seo: "SEO",
+  faz: "FAZ",
+  for: "for",
+  and: "and",
+  woocommerce: "WooCommerce",
+};
+const pretty = (slug) =>
+  slug
+    .split("-")
+    .filter(Boolean)
+    .map(
+      (w, i) =>
+        (i && words[w]) ||
+        (/^(wp|seo|faz|woocommerce)$/.test(w) ? words[w] : title(w)),
+    )
+    .join(" ");
+const listed = (names) =>
+  names.length < 2
+    ? names.join("")
+    : names.slice(0, -1).join(", ") + " and " + names.at(-1);
+// Turn "Revert P2" into the plugin's own name for the owner.
+function describe(config, c) {
+  const names = (text) =>
+    listed(
+      (text.match(/P\d+/g) || []).map((id) => {
+        const card = c.cards.find((k) => k.id === id);
+        return card ? pretty(card.slug) : id;
+      }),
+    );
+  if (config === "Control") return "Before the plugin changes";
+  if (config === "Latest") return "The shop as it is now";
+  if (/^(Revert|Remove) P/.test(config)) return "Without " + names(config);
+  if (config.startsWith("Keep only")) return "Only " + names(config);
+  if (/^(Undo|Screen) group/.test(config))
+    return "Without group " + config.replace(/^\w+ group /, "");
+  return config;
+}
+const progress = (c) =>
+  c.stage.replace(
+    /^Testing (.+) · (\d) of (\d)$/,
+    (_, config, n, of) =>
+      "Trying checkout: " + describe(config, c) + " · " + n + " of " + of,
+  );
+// Name a culprit only when the experiments excluded everything else.
+const proven = (c) => !c.partial_search && c.interaction_verified !== false;
+function suspect(k, c, i) {
+  const closed = Boolean(c.verdict);
   const status =
-    c.status === "unproven" || (closed && c.status === "pending")
-      ? "No finding"
-      : c.status === "guilty"
-        ? "Lab fix verified"
-        : c.status;
-  return `<article class="plugin"><div class="row"><h3>${esc(c.slug.split("-").map(title).join(" "))}</h3><span class="stamp ${esc(c.status)}">${esc(status)}</span></div>
-<p>${esc(c.id)} · ${c.change === "added" ? "Added" : c.change === "content" ? "File changes at" : esc(c.old) + " →"} ${esc(c.new)}</p>
-${c.migration === false ? "" : '<p class="fail">' + (c.migration ? "Database migrated" : "Migration unknown") + " · Review before reverting</p>"}
-${c.prior ? "<p>Named in a past case</p>" : ""}</article>`;
+    k.status === "unproven" || (closed && k.status === "pending")
+      ? c.verdict === "explained"
+        ? "Not tested"
+        : "No finding"
+      : k.status === "guilty"
+        ? proven(c)
+          ? "Guilty"
+          : "Fix works"
+        : {
+            pending: "Suspect",
+            testing: "Questioning",
+            implicated: "Fix works",
+            cleared: "Cleared",
+          }[k.status] || k.status;
+  const reason =
+    k.status === "cleared"
+      ? c.verdict === "other cause"
+        ? "Alibi: checkout failed without it too."
+        : closed
+          ? "Alibi: undoing it was not needed for the fix."
+          : "Alibi: undoing it did not fix checkout."
+      : k.motive || "";
+  const version =
+    k.change === "added"
+      ? "Added " + esc(k.new)
+      : k.change === "content"
+        ? "File changes at " + esc(k.new)
+        : esc(k.old) + "<b>→</b>" + esc(k.new);
+  return `<article class="suspect ${esc(k.status)}">
+<i class="pin"></i><div class="photo"><svg aria-hidden="true"><use href="/static/portraits.svg#p${i % 4}"/></svg><small>${esc(k.id)}</small>${k.rank === 1 && !closed ? '<em class="prime">Prime suspect</em>' : ""}</div>
+<h3>${esc(pretty(k.slug))}</h3><div class="version">${version}</div>
+<span class="stamp ${esc(k.status)}">${esc(status)}</span>
+${reason ? `<p class="motive">${esc(reason)}</p>` : ""}
+${k.prior ? '<p class="motive">Named in a past case.</p>' : ""}
+${k.status === "guilty" && k.migration !== false ? '<p class="fail">' + (k.migration ? "It changed the database" : "Database changes unknown") + ". Review before undoing it.</p>" : ""}</article>`;
 }
 const tick = icon("m5 12 4 4L19 6");
 const arrow = icon("M9 5l7 7-7 7");
 function score(runs) {
-  if (!runs.length || runs.every((r) => r.outcome === "unavailable")) return "";
+  if (
+    !runs.some((r) => ["pass", "fail", "error", "running"].includes(r.outcome))
+  )
+    return "";
   const total = runs.length;
   const count = runs.filter((r) => r.outcome === "pass").length;
   const segments = runs
@@ -71,12 +148,12 @@ function score(runs) {
     .join("");
   return `<div class="score" aria-label="${count} of ${total} runs passed"><svg aria-hidden="true" viewBox="0 0 100 100">${segments}</svg><b>${count}/${total}</b><span>Passed</span></div>`;
 }
-function row(r) {
+function row(r, c) {
   const usable = ["pass", "fail"].includes(r.outcome);
   return `<button class="trial" data-run="${r.n}" ${usable ? "" : "disabled"}>
 <span class="id">${String(r.n).padStart(2, "0")}</span>
-<span class="config">${esc(r.config)} <small>Attempt ${esc(r.attempt)}</small></span>
-<span class="stamp ${esc(r.outcome)}">${r.outcome === "pass" ? tick + "Passed" : r.outcome === "fail" ? "Failed" : esc(r.outcome)}</span>
+<span class="config" title="${esc(r.config)}">${esc(describe(r.config, c))} <small>Attempt ${esc(r.attempt)}</small></span>
+<span class="stamp ${esc(r.outcome)}">${r.outcome === "pass" ? tick + "Passed" : r.outcome === "fail" ? "Failed" : r.outcome === "explained" ? "Answered" : esc(title(r.outcome))}</span>
 <span class="time">${r.seconds ? Math.round(r.seconds) + "s" : "—"}</span>${arrow}</button>`;
 }
 const symbols = {
@@ -88,7 +165,10 @@ const symbols = {
 const badge = (key) =>
   `<span class="symbol ${key}">${icon(symbols[key])}</span>`;
 const pageSize = 4;
-function log(c, page = 0) {
+// Follow the newest run while a case is open.
+const latestPage = (c) =>
+  c.verdict ? 0 : Math.max(0, Math.ceil(c.runs.length / pageSize) - 1);
+function log(c, page = latestPage(c)) {
   const first = page * pageSize;
   const last = Math.min(first + pageSize, c.runs.length);
   const link = box(
@@ -101,7 +181,12 @@ function log(c, page = 0) {
       : "";
   return `<section class="trials"><div class="row"><h2>${badge("log")}Experiment log</h2><small>${c.runs.length} / ${c.budget || 12} runs</small></div>
 <div class="trial labels"><span>#</span><span>Configuration</span><span>Result</span><span class="time">Time</span></div>
-${c.runs.slice(first, last).map(row).join("") || '<p class="placeholder">No experiments recorded.</p>'}
+${
+  c.runs
+    .slice(first, last)
+    .map((r) => row(r, c))
+    .join("") || '<p class="placeholder">No experiments recorded.</p>'
+}
 ${link || pager ? `<div class="logfoot">${link}${pager}</div>` : ""}</section>`;
 }
 function evidence(c, clip) {
@@ -129,9 +214,9 @@ function evidence(c, clip) {
   return `<section class="reel">
 <div class="row"><h2>${badge("video")}Video evidence</h2>${controls}</div>
 <button class="poster" data-run="${r.n}" aria-label="Play checkout recording"><img src="${media(c, r, "checkout.png")}" alt="Checkout capture"><span class="play">${play}</span></button>
-<div class="row clip-info" aria-live="polite"><button class="watch" data-run="${r.n}">${esc(r.config)} · Attempt ${esc(r.attempt)}</button>
+<div class="row clip-info" aria-live="polite"><button class="watch" data-run="${r.n}">${esc(describe(r.config, c))} · Attempt ${esc(r.attempt)}</button>
 <span class="stamp ${r.outcome}">${r.outcome === "pass" ? tick + "Passed" : "Failed"}</span></div>
-${fail && fix ? `<div class="compare"><button data-run="${fail.n}">${play} Watch failure</button><button data-run="${fix.n}">${play} Watch fix in lab</button></div>` : ""}
+${fail && fix ? `<div class="compare"><button data-run="${fail.n}">${play} Watch failure</button><button data-run="${fix.n}">${play} Watch fix in lab</button><button data-compare="${fail.n},${fix.n}">Side by side</button></div>` : ""}
 </section>`;
 }
 function cartSummary(c) {
@@ -163,19 +248,30 @@ function backupTime(name) {
 }
 function report(c) {
   const closed = Boolean(c.verdict);
+  const culprits = c.cards
+    .filter((k) => k.status === "guilty")
+    .map((k) => pretty(k.slug));
   const heading = closed
     ? {
         solved: c.partial_search
-          ? "Lab fix verified"
+          ? "Found a fix that works"
           : c.interaction_verified === false
-            ? "Two lab fixes found"
-            : "Cause isolated",
+            ? "Found two fixes that work"
+            : culprits.length > 1
+              ? listed(culprits) + " did it together"
+              : culprits.length
+                ? culprits[0] + " did it"
+                : "Cause isolated",
         healthy: "Checkout passed",
         "could not reproduce": "Could not reproduce",
+        "other cause": "Broken, but not by a plugin change",
+        explained: "It wasn’t a plugin",
         inconclusive: "Inconclusive",
         unsupported: "Outside scope",
       }[c.verdict] || "Review results"
-    : "Investigating…";
+    : c.stage === "Ranking the suspects"
+      ? "Ranking the suspects…"
+      : "Investigating…";
   const snapshot = c.backups || [];
   const caption = c.scenario_origin
     ? "Scenario · " + esc(c.scenario_origin) + " · Isolated catalog replay"
@@ -186,26 +282,24 @@ function report(c) {
         : "“" + esc(c.complaint) + "”";
   const overview = !selected;
   const noTest =
-    !c.runs.length || c.runs.every((r) => r.outcome === "unavailable");
+    !c.runs.length ||
+    c.runs.every((r) => ["unavailable", "explained"].includes(r.outcome));
   const tone =
     c.verdict === "healthy"
       ? "success"
-      : c.verdict === "solved"
+      : ["solved", "explained", "other cause"].includes(c.verdict)
         ? "finding"
         : !closed
           ? "running"
           : "review";
   const intro = `<article class="sheet ${tone}">
     <div class="copy"><div><div class="quote">${caption}</div><h2>${heading}</h2>
-    <p>${esc(c.detail || c.stage)}</p></div>${score(c.runs)}</div>
-    <div class="footrow"><span>${shield}Lab-only checkouts</span><span>${esc(c.stage === "Complete" ? (noTest ? "No checkout attempted" : c.elapsed_s ? Math.round(c.elapsed_s) + "s total" : c.stage) : c.stage)}</span></div></article>`;
+    <p>${esc(c.detail || progress(c))}</p></div>${score(c.runs)}</div>
+    <div class="footrow"><span>${shield}Lab-only checkouts</span><span>${esc(c.stage === "Complete" ? (noTest ? "No checkout attempted" : c.elapsed_s ? (c.verdict === "solved" ? "Solved in " : "Took ") + Math.round(c.elapsed_s) + "s" : c.stage) : closed ? c.stage : c.runs.length ? "Up to " + (c.budget || 12) + " checkouts" : "Preparing the lab")}</span></div></article>`;
+  const order = [...c.cards].sort((a, b) => (a.rank || 99) - (b.rank || 99));
   const suspects = c.cards.length
-    ? '<div class="lineup"><div class="row"><h2>Plugin changes</h2><small>' +
-      c.cards.length +
-      (c.cards.length === 1 ? " plugin change" : " plugin changes") +
-      "</small></div>" +
-      c.cards.map((card) => plugin(card, closed)).join("") +
-      "</div>"
+    ? `<section class="lineup"><div class="row"><h2>Suspect lineup</h2><small>${c.cards.length} ${c.cards.length === 1 ? "plugin change" : "plugin changes"}</small></div>
+<div class="wall ${c.cards.length === 1 ? "solo" : ""}">${order.map((k) => suspect(k, c, c.cards.indexOf(k))).join("")}</div></section>`
     : "";
   const snapshotLinks = [
     c.direct
@@ -256,30 +350,26 @@ function report(c) {
       : "") +
     "</details></details>";
   const review = remedies(c);
-  const changes =
-    suspects || review
-      ? `<section class="changes ${c.cards.length > 2 ? "many" : ""}">${suspects}${review}</section>`
-      : "";
   return `<div class="casehead"><div><h2>${overview ? (c.scenario_origin ? "Scenario replay" : "Latest case") : "Case details"}</h2>
 <span class="num">#${esc(c.id.slice(-4).toUpperCase())}</span><span class="meta">${fmt(c.started)}</span></div>
 <button id="ask-case">${icon("M10 4q1 8 9 9-8 1-9 9-1-8-9-9 8-1 9-9ZM19 2v6m-3-3h6")}Ask Whodunit</button></div>
-<div class="grid">${intro}${cartSummary(c)}${changes}${log(c)}${evidence(c)}${notes}</div>`;
+<div class="grid">${intro}${cartSummary(c)}${suspects}${log(c)}${evidence(c)}${review}${notes}</div>`;
 }
 function remedies(c) {
   if (c.scenario_origin)
     return '<div class="notes"><h2>Scenario replay</h2><p>General coupon rules and virtual products on a clean lab database. This result cannot verify the original checkout, site configuration or order preservation. No repair access.</p></div>';
   if (!c.validated_alternatives?.length) return "";
   return (
-    '<div class="notes repair"><h2>Lab results</h2>' +
+    '<div class="notes repair"><h2>The fix that worked in the lab</h2>' +
     c.validated_alternatives
       .map(
         (a) =>
           "<p><b>" +
-          esc(a.slug) +
+          esc(pretty(a.slug)) +
           "</b> · " +
           esc(a.from) +
           " → " +
-          esc(a.to || "remove in lab") +
+          esc(a.to || "removed in the lab") +
           " · Passed trials " +
           esc(a.trials.join(", ")) +
           "</p>" +
@@ -323,7 +413,7 @@ function remedies(c) {
           ? "<p>Post-check · " + esc(c.repair.check) + "</p>"
           : "") +
         "</details>"
-      : "<p>Only the demo owner can authorize an eligible update. Additions, same-version edits, and uncertain migrations require manual review.</p>") +
+      : "<p>Nothing has changed on your live store. Only the owner can approve a repair.</p>") +
     "</div>"
   );
 }
@@ -916,6 +1006,11 @@ $("backup").onclick = async () => {
   }
   await refresh();
 };
+$("examples").onclick = (e) => {
+  if (e.target.tagName !== "BUTTON") return;
+  $("message").value = e.target.textContent;
+  $("message").focus();
+};
 $("open").onclick = () => {
   $("problem").textContent = "";
   $("new").showModal();
@@ -938,6 +1033,16 @@ document.querySelectorAll("dialog").forEach((d) => {
 $("player").onclose = () => {
   $("screen").replaceChildren();
 };
+function compare(failed, fixed) {
+  const clip = (n, label, tone) => {
+    const r = current.runs.find((x) => x.n === n);
+    return `<figure><figcaption><span class="stamp ${tone}">${label}</span> ${esc(describe(r.config, current))}</figcaption>
+<video autoplay muted controls playsinline poster="${media(current, r, "checkout.png")}" src="${media(current, r, "checkout.webm")}"></video></figure>`;
+  };
+  $("screen").innerHTML =
+    `<small>Same cart, same data</small><h2>Broken and fixed, side by side</h2><div class="sidebyside">${clip(failed, "Failed", "fail")}${clip(fixed, "Passed", "pass")}</div>`;
+  $("player").showModal();
+}
 $("board").onclick = (e) => {
   if (e.target.closest("#ask-case")?.id === "ask-case")
     return $("assistant").click();
@@ -966,6 +1071,8 @@ $("board").onclick = (e) => {
       .focus({ preventScroll: true });
     return;
   }
+  const pair = e.target.closest("[data-compare]")?.dataset.compare;
+  if (pair) return compare(...pair.split(",").map(Number));
   const b = e.target.closest("[data-run]");
   if (!b) return;
   const r = current.runs.find((x) => x.n === Number(b.dataset.run));
@@ -975,7 +1082,7 @@ $("board").onclick = (e) => {
     " · " +
     esc(r.outcome) +
     "</small><h2>" +
-    esc(r.config) +
+    esc(describe(r.config, current)) +
     " · Attempt " +
     r.attempt +
     "</h2>" +
@@ -984,7 +1091,7 @@ $("board").onclick = (e) => {
     '" src="' +
     media(current, r, "checkout.webm") +
     '"></video>' +
-    "<p>Golden checkpoint v1 restored in " +
+    "<p>Clean copy restored in " +
     r.restore_s +
     "s · " +
     r.seconds +

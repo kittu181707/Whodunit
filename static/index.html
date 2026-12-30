@@ -6,6 +6,7 @@
     <title>Whodunit · Checkout detective</title>
     <link rel="stylesheet" href="/static/base.css" />
     <link rel="stylesheet" href="/static/board.css" />
+    <link rel="stylesheet" href="/static/detective.css" />
     <link rel="icon" type="image/svg+xml" href="/static/mark.svg" />
     <script defer src="/static/board.js"></script>
   </head>
@@ -217,7 +218,7 @@
         ><small>New investigation</small>
         <h2>What went wrong?</h2>
         <p>
-          Describe what happened during checkout. Use the connected store only.
+          Say it in your own words. Name the coupon or product if you know it.
           Leave out customer details.
         </p>
         <textarea
@@ -225,14 +226,19 @@
           aria-label="Checkout complaint"
           maxlength="240"
           rows="4"
-          placeholder="e.g. My coupon stopped working"
+          placeholder="e.g. SAVE10 is rejected at checkout"
           required
           minlength="3"
         ></textarea>
+        <div id="examples" aria-label="Example complaints">
+          <button type="button">Customers can't pay</button
+          ><button type="button">Our coupon is rejected</button
+          ><button type="button">Nobody can place an order</button>
+        </div>
         <p>
-          Whodunit takes a fresh backup and tests it in a private lab. Up to
-          <span id="limit">12</span>
-          checkouts per case.
+          Whodunit takes a fresh backup and rebuilds your shop in a private lab.
+          Up to <span id="limit">12</span> test checkouts. Your live store stays
+          untouched.
         </p>
         <p role="alert" id="problem"></p>
         <button type="submit" class="dark" id="submit">

@@ -420,3 +420,92 @@ test("case video opens on the latest failure and offers the verified clip separa
   assert.match(html, /data-clip="3" aria-label="Next clip"/);
   assert.match(html, /3 of 5 runs passed/);
 });
+
+function lineup(statuses, extra = {}) {
+  return {
+    ...sample(),
+    verdict: "solved",
+    cards: statuses.map((status, i) => ({
+      id: "P" + (i + 1),
+      slug: ["guest-offers", "seo-notes", "<img>"][i],
+      old: "1",
+      new: "2",
+      migration: false,
+      motive: "Its changed code touches <coupon> rules.",
+      rank: statuses.length - i,
+      status,
+    })),
+    ...extra,
+  };
+}
+test("the culprit is named only when the experiments prove it", () => {
+  const heading = (c) =>
+    /<div class="quote">.*?<h2>(.*?)<\/h2>/s.exec(board(c).board.innerHTML)[1];
+  assert.equal(heading(lineup(["guilty", "cleared"])), "Guest Offers did it");
+  assert.equal(
+    heading(lineup(["guilty", "guilty"], { interaction_verified: true })),
+    "Guest Offers and SEO Notes did it together",
+  );
+  for (const doubt of [
+    { partial_search: true },
+    { interaction_verified: false },
+  ]) {
+    const html = board(lineup(["guilty", "unproven"], doubt)).board.innerHTML;
+    assert.doesNotMatch(html, /did it|>Guilty</);
+    assert.match(html, /Fix works/);
+  }
+});
+test("suspect cards show rank, motive and alibi and escape plugin text", () => {
+  const html = board(lineup(["guilty", "cleared", "cleared"])).board.innerHTML;
+  assert.match(html, /touches &lt;coupon&gt; rules/);
+  assert.match(html, /Alibi: undoing it was not needed/);
+  assert.doesNotMatch(html, /<img>|Prime suspect/);
+  const live = board(
+    lineup(["pending", "testing"], {
+      verdict: null,
+      stage: "Testing Revert P2 · 1 of 2",
+    }),
+  ).board.innerHTML;
+  assert.match(live, /Trying checkout: Without SEO Notes · 1 of 2/);
+  assert.match(live, /Questioning/);
+  assert.ok(live.indexOf("SEO Notes</h3>") < live.indexOf("Guest Offers</h3>"));
+  assert.match(live, /Prime suspect/);
+});
+test("answers from store data and unrelated failures never blame a plugin", () => {
+  const cards = lineup(["unproven"]).cards;
+  const told = board({
+    ...sample(),
+    verdict: "explained",
+    detail: "Coupon OLD20 expired.",
+    cards,
+    runs: [{ n: 1, config: "Control", outcome: "explained", attempt: 1 }],
+  }).board.innerHTML;
+  assert.match(told, /It wasn’t a plugin/);
+  assert.match(told, /Not tested/);
+  assert.doesNotMatch(told, /class="score"|class="reel"|Guilty/);
+  const other = board({ ...lineup(["cleared"]), verdict: "other cause" }).board
+    .innerHTML;
+  assert.match(other, /Broken, but not by a plugin change/);
+  assert.match(other, /checkout failed without it too/);
+});
+test("failure and fix play side by side", () => {
+  const c = lineup(["guilty"], {
+    runs: ["Latest", "Revert P1"].map((config, i) => ({
+      n: i + 1,
+      config,
+      outcome: i ? "pass" : "fail",
+      attempt: 1,
+      steps: [],
+    })),
+  });
+  const page = board(c);
+  assert.match(page.board.innerHTML, /data-compare="1,2"/);
+  page.board.onclick({
+    target: {
+      closest: (s) =>
+        s === "[data-compare]" ? { dataset: { compare: "1,2" } } : null,
+    },
+  });
+  assert.equal(page.screen.innerHTML.match(/<video/g).length, 2);
+  assert.match(page.screen.innerHTML, /Without Guest Offers/);
+});
