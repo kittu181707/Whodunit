@@ -2,19 +2,23 @@
 
 ## Changes since the final validation
 
-These changes were made after the live evidence below was recorded. They pass the offline tests listed here. **They have not been deployed or run on Fly yet.** Rerun the live checks before quoting them as live results.
+On 31 December 2026 the agent and store maintenance tools were deployed to the private Fly Sprites. The [disposable WooCommerce lab](docs/validation/detective-lab.txt) completed guest checkout with the requested product and coupon. Missing, partial and duplicate product names and a missing coupon stopped before checkout. The lab checkpoint was restored. No repair was applied in this round.
+
+On the deployed dashboard, Chromium played both recordings from saved case 65e3, checked navigation and alignment at nine widths from 320 to 1440 pixels, and confirmed three unrelated complaints returned HTTP 422 without opening a case. These are playback and routing checks. The original case predates this release.
+
+The current suite ran 164 Python tests on Windows with one platform skip. The skipped lock test passed on Linux. All 26 board tests passed. Running the frozen tests from 47915f4 separately left four outdated expectations about attempt counts, interaction evidence and the verdict after a failed control.
 
 | Change | Checked how |
 | --- | --- |
 | Complaints are accepted by buying words, even when email, login or a newsletter plugin is mentioned | [Unit tests](tests/test_scope.py) with accepted and refused examples |
-| The coupon or product the owner names is tested, explained or called out | [Unit tests](tests/test_named.py). The lookup in [catalog.php](lab/catalog.php) also ran against WooCommerce 11.4.1 on WordPress 7.2 and PHP 8.3 with valid, missing, expired, used-up, restricted and minimum-spend coupons, and unpublished, unpriced, out-of-stock and variable products. That was a local shop without the browser checkout. |
-| A failed control no longer hides a broken shop. The latest shop is still tested | [Unit tests](tests/test_detective.py) |
+| The requested cart must match before a case can support a repair or a reference | [Unit tests](tests/test_named.py). The lookup in [catalog.php](lab/catalog.php) also ran against WooCommerce 11.4.1 on WordPress 7.2 and PHP 8.3 with valid, missing, expired, used-up, restricted and minimum-spend coupons, and unpublished, unpriced, out-of-stock and variable products. That was a local shop without the browser checkout. |
+| The same cart is checked after a failed control. Two failing configurations leave the cause inconclusive | [Unit tests](tests/test_detective.py) |
 | The model extracts details and ranks suspects from [clues](clues.py) | [Unit tests](tests/test_planner.py) with valid, invented and hostile replies. No live model call was made. |
 | With four changes, a confirmed prime suspect ends the search in 8 attempts instead of 12 | [Unit tests](tests/test_detective.py) and the selector benchmark below |
 | A PHP fatal error in one plugin is tested before a large batch is split | [Unit tests](tests/test_clues.py), including a misleading log for each of eight culprits |
 | Trial summaries work up to 36 attempts | [Unit tests](tests/test_planner.py) |
 | A board refresh can no longer make a scheduled patrol fail to start | [Unit test](tests/test_lock.py) of the shared read lock |
-| Detective board with suspect cards and side-by-side recordings | [Node tests](tests/board.test.js) and Chrome at 1440 and 390 pixels |
+| Detective board with suspect cards and side-by-side recordings | [Node tests](tests/board.test.js) and live Chromium playback. A comparison requires two consistent failures and two verified passes for the same remedy. |
 
 The benchmark files for the current selector were regenerated. Every verdict stayed the same. Only attempt counts for 3, 4, 8 and 16 changes moved.
 

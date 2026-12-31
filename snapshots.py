@@ -15,10 +15,36 @@ STAMP = re.compile(r"\d{8}T\d{6}Z(?:-[a-zA-Z0-9._-]+)?")
 ROOT = Path(__file__).parent
 
 
+def request_mismatch(case):
+    """Independently bind a named request to the actual first cart."""
+    wanted = case.get("wanted") or {}
+    if not wanted.get("product") and not wanted.get("coupon"):
+        return None
+    rows = case.get("runs") or []
+    first = rows[0] if rows else {}
+    selection = first.get("selection") or {}
+    named = first.get("named") or {}
+    for key, field in (("product", "name"), ("coupon", "coupon")):
+        value = wanted.get(key)
+        if value and (
+            named.get(key) is not True
+            or str(selection.get(field) or "").strip().casefold()
+            != value.strip().casefold()
+        ):
+            return f"No {key} matched “{value}”. Check the exact {key} and try again."
+    if any(
+        row.get("selection") != selection
+        for row in rows
+        if row.get("outcome") in ("pass", "fail")
+    ):
+        return "The selected cart changed between attempts."
+    return None
+
+
 def checkout_record(case):
     """Keep the two unmodified trials separate from controls and reversions."""
     rows = [r for r in case["runs"] if r["config"] == "Latest"]
-    if not rows or not case.get("manifest_sha256"):
+    if not rows or not case.get("manifest_sha256") or request_mismatch(case):
         return None
     return {
         "case": case["id"],

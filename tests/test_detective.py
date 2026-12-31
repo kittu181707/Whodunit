@@ -144,13 +144,13 @@ class VerdictTest(unittest.TestCase):
 
     def test_control_failed(self):
         case = evaluate(lambda *_: "fail")
-        self.assertEqual(case["verdict"], "other cause")
+        self.assertEqual(case["verdict"], "inconclusive")
         self.assertEqual(
             [r["config"] for r in case["runs"]],
             ["Control", "Control", "Latest", "Latest"],
         )
-        self.assertIn("undoing every plugin change did not fix it", case["detail"])
-        self.assertTrue(all(c["status"] == "cleared" for c in case["cards"]))
+        self.assertIn("Undoing every plugin change did not fix it", case["detail"])
+        self.assertTrue(all(c["status"] == "unproven" for c in case["cards"]))
         self.assertTrue(evaluate(lambda *_: "fail", patrol=True)["opened"])
 
     def test_old_plugins_fail_but_the_shop_works(self):

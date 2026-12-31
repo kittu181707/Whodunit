@@ -13,7 +13,14 @@ import time
 
 from gateway import Box, sha
 from lab.trees import tree_digest
-from snapshots import checkout_record, compatible, diff, passed, read_pair
+from snapshots import (
+    checkout_record,
+    compatible,
+    diff,
+    passed,
+    read_pair,
+    request_mismatch,
+)
 from store.backup import SITE, archive, dump, run, schema, settings
 from store.maintenance import demo_only, freeze, order_proof, software
 
@@ -88,6 +95,10 @@ def qualify(case, slug):
         and not case.get("partial_search")
         and case.get("interaction_verified") is not False,
         "No verified repair",
+    )
+    require(
+        not request_mismatch(case),
+        "Requested item or coupon did not match the tested cart",
     )
     require(re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}", slug), "Bad plugin")
     (card,) = [
@@ -399,7 +410,9 @@ def dispatch(a):
         if a.action == "approve":
             require("repaired_software" in plan, "Prepare a new reviewed proposal")
             require(a.value == digest(plan), "Mismatched approval")
-            reference, latest = read_pair(Box())
+            box = Box()
+            qualify(report(box, a.case), plan["slug"])
+            reference, latest = read_pair(box)
             require(
                 reference
                 and reference.digest == plan["reference"]

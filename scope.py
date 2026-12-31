@@ -62,10 +62,19 @@ def preflight(text):
         return None
     if LINK.search(text):
         return "Use Check a website for a URL. No connected store was tested."
-    if FAILING.search(text) and coupon_code(text):
-        return None
     if not OTHER.search(text):
-        return None if BUYING.search(text) or ORDERING.search(text) else UNSUPPORTED
+        if BUYING.search(text) or ORDERING.search(text):
+            return None
+        # A bare code can describe a coupon. A device, campaign or post
+        # identifier alongside an unrelated complaint cannot establish intent.
+        code = coupon_code(text)
+        if (
+            code
+            and FAILING.search(text)
+            and text.strip().casefold().startswith(code.casefold())
+        ):
+            return None
+        return UNSUPPORTED
     # Another topic is present. Require a failure while actually buying.
     rest = COMPOUND.sub(" ", text)
     if BUYING.search(rest) and FAILING.search(rest):

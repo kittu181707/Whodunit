@@ -93,6 +93,7 @@ const progress = (c) =>
 // Name a culprit only when the experiments excluded everything else.
 const proven = (c) => !c.partial_search && c.interaction_verified !== false;
 function suspect(k, c, i) {
+  if (c.verdict === "other cause") k = { ...k, status: "unproven" };
   const closed = Boolean(c.verdict);
   const status =
     k.status === "unproven" || (closed && k.status === "pending")
@@ -111,11 +112,9 @@ function suspect(k, c, i) {
           }[k.status] || k.status;
   const reason =
     k.status === "cleared"
-      ? c.verdict === "other cause"
-        ? "Alibi: checkout failed without it too."
-        : closed
-          ? "Alibi: undoing it was not needed for the fix."
-          : "Alibi: undoing it did not fix checkout."
+      ? closed
+        ? "Alibi: undoing it was not needed for the fix."
+        : "Alibi: undoing it did not fix checkout."
       : k.motive || "";
   const version =
     k.change === "added"
@@ -189,13 +188,46 @@ ${
 }
 ${link || pager ? `<div class="logfoot">${link}${pager}</div>` : ""}</section>`;
 }
+function comparison(c) {
+  if (c.verdict !== "solved") return null;
+  const failures = c.runs.filter((r) => r.config === "Latest");
+  if (
+    failures.length !== 2 ||
+    failures.some((r) => r.outcome !== "fail" || r.step !== failures[0].step)
+  )
+    return null;
+  for (const remedy of c.validated_alternatives || []) {
+    const card = c.cards.find(
+      (k) => k.slug === remedy.slug && k.status === "guilty",
+    );
+    if (
+      !card ||
+      remedy.trials?.length !== 2 ||
+      new Set(remedy.trials).size !== 2
+    )
+      continue;
+    const label = (card.old == null ? "Remove " : "Revert ") + card.id;
+    const pair = c.runs.filter((r) => r.config === label);
+    if (
+      pair.length === 2 &&
+      pair.every(
+        (r) =>
+          remedy.trials.includes(r.n) &&
+          r.outcome === "pass" &&
+          r.reverted?.length === 1 &&
+          r.reverted[0] === card.slug,
+      )
+    ) {
+      return [failures[0], pair[0]];
+    }
+  }
+  return null;
+}
 function evidence(c, clip) {
   const ready = c.runs.filter((r) => ["pass", "fail"].includes(r.outcome));
   if (!ready.length) return "";
   const fail = ready.find((r) => r.outcome === "fail" && r.config === "Latest");
-  const fix = ready.find(
-    (r) => r.outcome === "pass" && /^(Revert|Remove) /.test(r.config),
-  );
+  const fix = comparison(c)?.[1];
   const r =
     ready.find((r) => r.n === clip) ||
     fail ||
@@ -264,8 +296,8 @@ function report(c) {
                 : "Cause isolated",
         healthy: "Checkout passed",
         "could not reproduce": "Could not reproduce",
-        "other cause": "Broken, but not by a plugin change",
-        explained: "It wasn’t a plugin",
+        "other cause": "Cause not isolated",
+        explained: "What the store data shows",
         inconclusive: "Inconclusive",
         unsupported: "Outside scope",
       }[c.verdict] || "Review results"
@@ -358,7 +390,7 @@ function report(c) {
 function remedies(c) {
   if (c.scenario_origin)
     return '<div class="notes"><h2>Scenario replay</h2><p>General coupon rules and virtual products on a clean lab database. This result cannot verify the original checkout, site configuration or order preservation. No repair access.</p></div>';
-  if (!c.validated_alternatives?.length) return "";
+  if (c.verdict !== "solved" || !c.validated_alternatives?.length) return "";
   return (
     '<div class="notes repair"><h2>The fix that worked in the lab</h2>' +
     c.validated_alternatives
@@ -1034,6 +1066,8 @@ $("player").onclose = () => {
   $("screen").replaceChildren();
 };
 function compare(failed, fixed) {
+  const verified = comparison(current);
+  if (!verified || verified[0].n !== failed || verified[1].n !== fixed) return;
   const clip = (n, label, tone) => {
     const r = current.runs.find((x) => x.n === n);
     return `<figure><figcaption><span class="stamp ${tone}">${label}</span> ${esc(describe(r.config, current))}</figcaption>

@@ -7,7 +7,7 @@ import threading
 from pathlib import Path
 
 from casebook import write
-from snapshots import checkout_record, passed
+from snapshots import checkout_record, passed, request_mismatch
 
 LOCK = threading.Lock()
 PRIVATE = re.compile(
@@ -90,7 +90,11 @@ def owner_feed(snapshot):
         receipt = c.get("repair") or {}
         if receipt:
             events.append({"id": c["id"] + "/" + receipt["phase"], "kind": "repair"})
-        if c.get("partial_search") or c.get("interaction_verified") is False:
+        if (
+            request_mismatch(c)
+            or c.get("partial_search")
+            or c.get("interaction_verified") is False
+        ):
             continue
         if not receipt and c.get("id") != h.get("id") and c.get("id") != h.get("alert"):
             continue

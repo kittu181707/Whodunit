@@ -154,7 +154,12 @@ def verify(config):
             )
         )
         return
-    expected = checked_totals(choice, baseline["totals"]) if baseline else None
+    # A failed control pins the cart only. It supplies no expected totals.
+    expected = (
+        checked_totals(choice, baseline["totals"])
+        if baseline and "totals" in baseline
+        else None
+    )
     result = {"selection": choice, "steps": [], "outcome": "error", "totals": {}}
     if "named" in found:
         result["named"] = found["named"]

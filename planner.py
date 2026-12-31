@@ -141,6 +141,31 @@ class Planner:
             self.events.append("Local inference unavailable.")
         return None
 
+    def classify(self, text):
+        """Topic-only interface for clients of the original planner."""
+        return self.read(text)["about"]
+
+    def choose(self, allowed, observations, history):
+        """Choose one permitted ID for clients that request a single action."""
+        options = [key for key in allowed if key in history] or list(allowed)
+        if not options:
+            raise ValueError("No permitted plugin choices")
+        answer = self.ask(
+            "Choose the next plugin ID to test.",
+            {"available": options, "previous": observations},
+            options,
+        )
+        chosen = answer if answer in options else options[0]
+        self.events.append(
+            f"Selected {chosen}"
+            + (
+                " because of a past conviction in Box."
+                if chosen in history
+                else " to test next."
+            )
+        )
+        return chosen
+
     def read(self, text):
         """What the owner reported. A quoted detail must appear in their own words."""
         answer = self.ask(
@@ -175,12 +200,37 @@ class Planner:
             about = "coupon"
         elif about == "coupon" and ORDER_WORDS.search(text) and not discount:
             about = "checkout"
-        found = {
-            "about": about,
-            "coupon": code or quoted("coupon"),
-            "product": quoted("product"),
-        }
-        if found["product"] and found["product"] == found["coupon"]:
+        product = quoted("product")
+        explicit = re.search(
+            r"""\b(?:buy|purchase|order|add|product)\s+["“]([^"”]{1,60})["”]""",
+            text,
+            re.IGNORECASE,
+        )
+        if not explicit:
+            explicit = re.search(
+                r"\b(?:buy|purchase|add)\s+(.{2,60}?)\s+(?:at checkout|to (?:my |the )?(?:cart|basket))\b",
+                text,
+                re.IGNORECASE,
+            )
+        if not explicit and not product:
+            explicit = re.search(
+                r"\b(?:cannot|can't|unable to) (?:buy|purchase) ([^.!?]{2,60})[.!?]?$",
+                text,
+                re.IGNORECASE,
+            )
+        if explicit and not GENERIC.fullmatch(explicit[1]):
+            product = explicit[1].strip()
+        coupon = quoted("coupon") or code
+        if (
+            product
+            and coupon
+            and coupon.casefold() in product.casefold()
+            and not COUPON_WORDS.search(text)
+        ):
+            coupon = None
+            about = "checkout"
+        found = {"about": about, "coupon": coupon, "product": product}
+        if coupon and product and product.casefold() == coupon.casefold():
             found["product"] = None
         details = [f"{k} {found[k]}" for k in ("coupon", "product") if found[k]]
         self.events.append(

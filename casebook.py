@@ -85,7 +85,7 @@ def archive(box, case, folder, save):
 
 
 @contextmanager
-def exclusive(wait=0):
+def exclusive(wait=2):
     """One writer. A short wait keeps a passing board refresh from failing a patrol."""
     import fcntl
 
@@ -211,7 +211,7 @@ def execute(text, nightly=False, started=None, *, fresh=False, scenario=None):
 
         origin = validate(scenario[0], scenario[2])
     budget = attempt_budget()
-    with exclusive(wait=2):
+    with exclusive():
         t = stamp()
         token = t.strftime("%Y%m%dT%H%M%SZ-") + secrets.token_hex(2)
         folder = HOME / token
@@ -247,7 +247,10 @@ def execute(text, nightly=False, started=None, *, fresh=False, scenario=None):
             started(token)
 
         def play(s, g, swap, kind, n, baseline):
-            # The first checkout honors the coupon or product the owner named.
+            # Never select another cart after a failed first control. Prices
+            # become expectations only once a full checkout has succeeded.
+            if baseline is None and n > 1 and case["runs"][0].get("selection"):
+                baseline = {"selection": case["runs"][0]["selection"]}
             return trial(
                 s, g, swap, kind, folder / str(n), baseline, case.get("wanted")
             )

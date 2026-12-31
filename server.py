@@ -23,6 +23,7 @@ from engine import HOME
 from planner import Planner
 from scope import preflight
 from sitecheck import inspect_page, target
+from snapshots import request_mismatch
 
 ROOT = Path(__file__).parent / "static"
 DATA = Path(os.environ.get("WHODUNIT_REVIEW", HOME))
@@ -79,6 +80,13 @@ def cases(*, full=False, include=None):
         if not ID.fullmatch(path.parent.name) or (path.parent / "invalid.txt").exists():
             continue
         case = json.loads(path.read_text(encoding="utf-8"))
+        # Re-evaluate old claims for display without rewriting archived evidence.
+        if case.get("verdict") == "solved" and (reason := request_mismatch(case)):
+            case.update(
+                verdict="inconclusive", detail=reason, validated_alternatives=[]
+            )
+            for card in case["cards"]:
+                card["status"] = "unproven"
         receipt = path.with_name("repair.json")
         if receipt.is_file():
             case["repair"] = json.loads(receipt.read_text(encoding="utf-8"))

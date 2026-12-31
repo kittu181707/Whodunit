@@ -193,6 +193,7 @@ test("verified and latest backup links identify their snapshot times", () => {
 
 test("actual model and trial ids are shown in the repair review", () => {
   const c = sample();
+  c.verdict = "solved";
   c.model = "OpenRouter / a/real-model";
   c.validated_alternatives = [
     { slug: "<a>", from: "3", to: "2", trials: [5, 6] },
@@ -213,6 +214,7 @@ test("owner can ask about checkout evidence without making a new request", async
 
 test("verified receipt reports the checked version and preserved database", () => {
   const c = sample();
+  c.verdict = "solved";
   c.validated_alternatives = [
     { slug: "coupon-filter", from: "3", to: "2", trials: [5, 6] },
   ];
@@ -244,6 +246,7 @@ test("approval only exposed for a migration-free validated change", () => {
   c.validated_alternatives = [
     { slug: "any", from: "2", to: "1", trials: [5, 6] },
   ];
+  c.verdict = "solved";
   c.cards = [
     {
       id: "P1",
@@ -404,11 +407,16 @@ test("a report without recordings omits the player and keeps notes collapsible",
 test("case video opens on the latest failure and offers the verified clip separately", () => {
   const c = sample();
   c.verdict = "solved";
+  c.cards = [{ slug: "any", status: "guilty", id: "P1", old: "1" }];
+  c.validated_alternatives = [
+    { slug: "any", from: "2", to: "1", trials: [4, 5] },
+  ];
   c.runs = ["Control", "Latest", "Latest", "Revert P1", "Revert P1"].map(
     (config, i) => ({
       n: i + 1,
       config,
       outcome: config === "Latest" ? "fail" : "pass",
+      reverted: config === "Revert P1" ? ["any"] : [],
       attempt: 1,
     }),
   );
@@ -480,32 +488,49 @@ test("answers from store data and unrelated failures never blame a plugin", () =
     cards,
     runs: [{ n: 1, config: "Control", outcome: "explained", attempt: 1 }],
   }).board.innerHTML;
-  assert.match(told, /It wasn’t a plugin/);
+  assert.match(told, /What the store data shows/);
   assert.match(told, /Not tested/);
   assert.doesNotMatch(told, /class="score"|class="reel"|Guilty/);
   const other = board({ ...lineup(["cleared"]), verdict: "other cause" }).board
     .innerHTML;
-  assert.match(other, /Broken, but not by a plugin change/);
-  assert.match(other, /checkout failed without it too/);
+  assert.match(other, /Cause not isolated/);
+  assert.doesNotMatch(other, /Cleared|Alibi:|Guilty/);
 });
 test("failure and fix play side by side", () => {
   const c = lineup(["guilty"], {
-    runs: ["Latest", "Revert P1"].map((config, i) => ({
+    validated_alternatives: [
+      { slug: "guest-offers", from: "2", to: "1", trials: [3, 4] },
+    ],
+    runs: ["Latest", "Latest", "Revert P1", "Revert P1"].map((config, i) => ({
       n: i + 1,
       config,
-      outcome: i ? "pass" : "fail",
-      attempt: 1,
+      reverted: i >= 2 ? ["guest-offers"] : [],
+      outcome: i >= 2 ? "pass" : "fail",
+      attempt: (i % 2) + 1,
       steps: [],
     })),
   });
   const page = board(c);
-  assert.match(page.board.innerHTML, /data-compare="1,2"/);
+  assert.match(page.board.innerHTML, /data-compare="1,3"/);
   page.board.onclick({
     target: {
       closest: (s) =>
-        s === "[data-compare]" ? { dataset: { compare: "1,2" } } : null,
+        s === "[data-compare]" ? { dataset: { compare: "1,3" } } : null,
     },
   });
   assert.equal(page.screen.innerHTML.match(/<video/g).length, 2);
   assert.match(page.screen.innerHTML, /Without Guest Offers/);
+  for (const change of [
+    { verdict: "inconclusive" },
+    { validated_alternatives: [] },
+    { validated_alternatives: [{ slug: "guest-offers", trials: [3, 3] }] },
+    { runs: c.runs.slice(0, 3) },
+    { runs: c.runs.map((r) => (r.n === 4 ? { ...r, outcome: "fail" } : r)) },
+    {
+      runs: c.runs.map((r) => (r.n === 4 ? { ...r, reverted: ["other"] } : r)),
+    },
+  ]) {
+    const html = board({ ...c, ...change }).board.innerHTML;
+    assert.doesNotMatch(html, /Watch fix in lab|Side by side|data-compare=/);
+  }
 });

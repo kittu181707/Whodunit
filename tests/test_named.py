@@ -2,15 +2,18 @@
 
 import io
 import json
+import tempfile
 import unittest
 import zipfile
-from unittest.mock import Mock
+from pathlib import Path
+from unittest.mock import Mock, patch
 
 from test_dynamic_checkout import baseline, passed, snapshot
 
 from detective import investigate
 from engine import validate_result
-from snapshots import bundle
+from snapshots import bundle, checkout_record, request_mismatch
+from store.repair import qualify
 
 TOLD = {"coupon": True, "product": True}
 
@@ -47,6 +50,87 @@ class Named(unittest.TestCase):
         unsure = validate_result(answer | {"conclusive": False}, None)
         self.assertEqual(run(Mock(return_value=unsure))["verdict"], "inconclusive")
 
+    def test_different_item_cannot_support_a_repair_or_reference(self):
+        for field, value in [("product", "Different item"), ("coupon", "DIFFERENT")]:
+            play = Mock(return_value=passed(baseline()) | {"named": TOLD})
+            case = run(play, wanted={field: value})
+            self.assertEqual(case["verdict"], "inconclusive")
+            play.assert_called_once()
+            # Also check previously archived reports that claimed success.
+            case.update(
+                verdict="solved",
+                stage="Complete",
+                archived=True,
+                manifest_sha256="digest",
+            )
+            self.assertTrue(request_mismatch(case))
+            self.assertIsNone(checkout_record(case))
+            with self.assertRaisesRegex(ValueError, "tested cart"):
+                qualify(case, "one")
+
+    def test_older_mismatched_report_cannot_offer_approval(self):
+        import server
+
+        case = run(Mock(return_value=passed(baseline()) | {"named": TOLD}))
+        case.update(
+            id="20261230T130000Z-1234",
+            stage="Complete",
+            opened=True,
+            archived=True,
+            verdict="solved",
+            validated_alternatives=[{"slug": "one"}],
+        )
+        case["wanted"]["product"] = "Another product"
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.object(server, "DATA", Path(tmp)),
+            patch.object(server, "READONLY", True),
+        ):
+            folder = Path(tmp) / case["id"]
+            folder.mkdir()
+            report = folder / "report.json"
+            report.write_text(json.dumps(case))
+            view = server.cases()["cases"][0]
+            self.assertEqual(view["verdict"], "inconclusive")
+            self.assertFalse(view["validated_alternatives"])
+            self.assertEqual(json.loads(report.read_text())["verdict"], "solved")
+
+    def test_failed_control_and_different_latest_never_clear_plugins(self):
+        for changed in ("item", "step", "same"):
+
+            def play(s, g, swap, kind, n, expected, changed=changed):
+                cart = baseline()
+                if n > 2 and changed == "item":
+                    cart["selection"]["product"] += 1
+                return {
+                    "selection": cart["selection"],
+                    "named": TOLD,
+                    "outcome": "fail",
+                    "step": "Place order"
+                    if changed == "step" and n > 2
+                    else "Add to cart",
+                }
+
+            case = run(play)
+            self.assertEqual(case["verdict"], "inconclusive")
+            self.assertTrue(all(c["status"] == "unproven" for c in case["cards"]))
+            self.assertNotIn("validated_alternatives", case)
+            self.assertIn(
+                {
+                    "item": "cart changed",
+                    "step": "not comparable",
+                    "same": "cannot isolate",
+                }[changed],
+                case["detail"],
+            )
+
+    def test_failed_control_pins_selection_without_setting_expected_amounts(self):
+        cart = baseline()
+        pin = {"selection": cart["selection"]}
+        self.assertEqual(validate_result(passed(cart), pin), passed(cart))
+        with self.assertRaisesRegex(ValueError, "selected cart"):
+            validate_result(passed(baseline("another")), pin)
+
     def test_malformed_explanations_are_rejected(self):
         good = {
             "outcome": "explained",
@@ -76,9 +160,13 @@ class Named(unittest.TestCase):
 
         events = " ".join(run(reply(TOLD))["events"])
         self.assertIn("Testing what you named: ocean.25 on Glass & steel.", events)
-        events = " ".join(run(reply({"coupon": False, "product": False}))["events"])
-        self.assertIn("No coupon matched “ocean.25”", events)
-        self.assertIn("Tested Glass & steel with ocean.25 instead", events)
+        for missing in ("product", "coupon"):
+            play = reply(TOLD | {missing: False})
+            case = run(play)
+            self.assertEqual(case["verdict"], "inconclusive")
+            self.assertIn(f"No {missing} matched", case["detail"])
+            self.assertNotIn("validated_alternatives", case)
+            play.assert_called_once()
 
     def test_only_the_first_checkout_carries_the_request(self):
         wanted = {"text": "a", "about": "coupon", "coupon": None, "product": None}

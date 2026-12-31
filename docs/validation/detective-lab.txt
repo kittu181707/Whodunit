@@ -1,0 +1,12 @@
+Restoring checkpoint v1...
+✓ Restored to checkpoint v1
+No syntax errors detected in /home/sprite/whodunit/trial/whodunit.php
+Exported 2 products and 1 rules
+ready
+No substitution for product No product matched “Export 56608 missing” in the latest backup. Check the exact product name.
+No substitution for product No product matched “Export” in the latest backup. Check the exact product name.
+No substitution for coupon There is no published coupon called lab-1fb0f92d4a94-missing in the latest backup.
+Lab pass Place order {'before': '$80.00', 'total': '$70.40', 'receipt': '$70.40', 'discount': '-$9.60'}
+Ambiguous published product rejected
+Restoring checkpoint v1...
+✓ Restored to checkpoint v1

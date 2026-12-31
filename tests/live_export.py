@@ -54,7 +54,36 @@ echo wp_json_encode(whodunit_scenario());"""
     with zipfile.ZipFile("files.zip", "w"):
         pass
     subprocess.run(["../.venv/bin/python", "load.py"], check=True)
+    # Check catalog selection on the reconstructed WooCommerce installation.
+    from verify import lookup
+
+    product = scenario["products"][0]["name"]
+    code = lookup()["selection"]["coupon"]
+    assert code and code.startswith("lab-")
+    wanted = {
+        "text": f"Coupon {code} failed on {product}",
+        "product": product,
+        "coupon": code,
+        "about": "coupon",
+    }
+    matched = lookup(wanted)
+    assert matched.get("named") == {"product": True, "coupon": True}, matched
+    assert (
+        matched["selection"]["name"] == product
+        and matched["selection"]["coupon"] == code
+    )
+    for field, value in [
+        ("product", product + " missing"),
+        ("product", product.split()[0]),
+        ("coupon", code + "-missing"),
+    ]:
+        answer = lookup(wanted | {field: value})
+        assert "reason" in answer and "selection" not in answer, answer
+        print("No substitution for", field, answer["reason"], flush=True)
+    cfg["wanted"] = wanted
+    Path("config.json").write_text(json.dumps(cfg))
     result = json.loads(subprocess.check_output(["../.venv/bin/python", "verify.py"]))
+    assert result["named"] == matched["named"]
     print(
         "Lab", result["outcome"], result.get("step"), result.get("totals"), flush=True
     )
@@ -63,3 +92,14 @@ echo wp_json_encode(whodunit_scenario());"""
         and result["selection"]["name"] == scenario["products"][0]["name"]
     )
     assert result["selection"]["coupon"].startswith("lab-")
+    wp(
+        "eval",
+        "$p=wc_get_product("
+        + str(matched["selection"]["product"])
+        + "); $q=new WC_Product_Simple(); $q->set_name($p->get_name()); $q->set_regular_price($p->get_regular_price()); $q->set_status('publish'); $q->save();",
+    )
+    duplicate = lookup(wanted)
+    assert (
+        "More than one product" in duplicate["reason"] and not duplicate["conclusive"]
+    ), duplicate
+    print("Ambiguous published product rejected", flush=True)

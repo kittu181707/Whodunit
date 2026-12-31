@@ -3,7 +3,7 @@
 from clues import collect, lead
 from lab.measure import NO_PRODUCT
 from scope import preflight
-from snapshots import compatible, diff, unsupported_changes
+from snapshots import compatible, diff, request_mismatch, unsupported_changes
 
 MAX_ATTEMPTS = 36
 
@@ -53,7 +53,13 @@ def investigate(
         c["id"] = f"P{i}"
         c["prior"] = c["slug"] in history
     # Scheduled checks have no complaint. Imported scenarios rename every coupon.
-    report = None if patrol or manual else planner.read(case["complaint"])
+    report = None
+    if not (patrol or manual):
+        text = case["complaint"]
+        reader = getattr(planner, "read", None)
+        report = reader(text) if reader else None
+        if not isinstance(report, dict):
+            report = {"about": planner.classify(text), "coupon": None, "product": None}
     if report and case["source"] != "scenario":
         case["wanted"] = {"text": case["complaint"], **report}
     case.update(
@@ -90,14 +96,10 @@ def investigate(
             case["events"].append(
                 "Testing what you named: " + " on ".join(tested) + "."
             )
-        for key in ("coupon", "product"):
-            if wanted[key] and not named[key]:
-                case["events"].append(
-                    f"No {key} matched “{wanted[key]}”. "
-                    f"Tested {choice['name']}"
-                    + (f" with {choice['coupon']}" if choice["coupon"] else "")
-                    + " instead."
-                )
+
+    def unmatched(reason):
+        case["events"].append(reason)
+        return finish("inconclusive", reason)
 
     def repeat(label, swap, *, screening=False, second=False):
         """Two matching runs. A screen is one run, which a second one can complete."""
@@ -133,6 +135,16 @@ def investigate(
             if r["outcome"] in ("unavailable", "explained"):
                 save()
                 return r["outcome"], r
+            if r["outcome"] in ("pass", "fail"):
+                reason = request_mismatch(case)
+                first = case["runs"][0].get("selection")
+                if reason:
+                    return "mismatch", reason
+                if first and "selection" in r and r["selection"] != first:
+                    return (
+                        "mismatch",
+                        "The selected cart changed between attempts. No cause can be established.",
+                    )
             if r["outcome"] == "pass" and "baseline" not in case:
                 case["baseline"] = {"selection": r["selection"], "totals": r["totals"]}
                 note_request(r.get("named"))
@@ -178,13 +190,14 @@ def investigate(
         if answer["conclusive"]:
             return finish(
                 "explained",
-                answer["reason"]
-                + " This comes from your store data, not from a plugin update.",
+                answer["reason"] + " No browser checkout was attempted.",
             )
         return finish("inconclusive", answer["reason"] + " No checkout was attempted.")
 
     if direct:
         result, observed = repeat("Latest", [])
+        if result == "mismatch":
+            return unmatched(observed)
         if result == "explained":
             return explain(observed)
         if result == "unavailable":
@@ -209,6 +222,8 @@ def investigate(
     # Both plugin sets must see the latest orders, products and coupon rules.
     baseline, control_step = repeat("Control", [card["slug"] for card in cards])
     facts["control"] = baseline
+    if baseline == "mismatch":
+        return unmatched(control_step)
     if baseline == "explained":
         return explain(control_step)
     if baseline == "unavailable":
@@ -221,6 +236,8 @@ def investigate(
     # Check the shop as it is now even when undoing every change did not help.
     latest, at = repeat("Latest", [])
     facts["latest"] = latest
+    if latest == "mismatch":
+        return unmatched(at)
     if baseline == "fail":
         if latest == "pass":
             return finish(
@@ -233,18 +250,21 @@ def investigate(
                 "inconclusive",
                 "The control checkout failed and the latest one did not repeat reliably.",
             )
-        for card in cards:
-            card["status"] = "cleared"
         case["opened"] = True
-        return finish(
-            "other cause",
-            f"Checkout is broken at “{at}”, but "
-            + (
-                "undoing every plugin change did not fix it."
-                if cards
-                else "no plugin has changed since the last passing backup."
+        if control_step != at:
+            return finish(
+                "inconclusive",
+                f"The control failed at “{control_step}” and the latest checkout failed at “{at}”. These failures are not comparable.",
             )
-            + " Look at recent changes to settings, products, shipping or payment methods.",
+        return finish(
+            "inconclusive",
+            f"Both configurations failed at “{at}”. "
+            + (
+                "Undoing every plugin change did not fix it."
+                if cards
+                else "No plugin changes were found."
+            )
+            + " Without a passing control, I cannot isolate the cause.",
         )
     if latest == "exhausted":
         return finish("inconclusive", "No budget left to repeat the latest checkout.")
@@ -289,7 +309,16 @@ def investigate(
     collect(cards, good, current, at, "\n".join(php_log(n) for n in failed))
     case["stage"] = "Ranking the suspects"
     save()
-    order = planner.rank(cards, at)
+    rank = getattr(planner, "rank", None)
+    order = rank(cards, at) if rank else None
+    # Only accept permutations of the original candidates. Older single-choice
+    # planners and unavailable rankers can still use the local evidence order.
+    if (
+        not isinstance(order, list)
+        or len(order) != len(cards)
+        or {id(x) for x in order} != {id(x) for x in cards}
+    ):
+        order = sorted(cards, key=lambda card: -card["score"])
     for place, card in enumerate(order, 1):
         card["rank"] = place
     case["model"] = planner.name
@@ -363,7 +392,7 @@ def investigate(
         card = queue.pop(0)
         card["status"] = "testing"
         outcome, stage = repeat(undo(card), [card["slug"]])
-        if outcome == "unstable" or (outcome == "fail" and stage != at):
+        if outcome not in ("pass", "fail") or (outcome == "fail" and stage != at):
             card["status"] = "unproven"
             return finish("inconclusive", changed)
         card["status"] = "implicated" if outcome == "pass" else "cleared"

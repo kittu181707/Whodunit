@@ -74,7 +74,7 @@ function whodunit_notice() {
 }
 
 /** The published coupon the owner named, a code that does not exist, or nothing. */
-function whodunit_named_coupon($wanted, $is_product) {
+function whodunit_named_coupon($wanted) {
     $found = '';
     // A code called "checkout" or "discount" would match almost every complaint.
     $common = ['checkout', 'coupon', 'coupons', 'discount', 'order', 'orders', 'payment', 'cart', 'code',
@@ -91,13 +91,10 @@ function whodunit_named_coupon($wanted, $is_product) {
             $found = $code;
         }
     }
-    if ($found || !$wanted['coupon'] || $is_product) {
+    if (!$wanted['coupon']) {
         return $found;
     }
-    if ($wanted['about'] === 'coupon') {
-        whodunit_explain("There is no published coupon called {$wanted['coupon']} in the latest backup.");
-    }
-    return '';
+    whodunit_explain("There is no published coupon called {$wanted['coupon']} in the latest backup.");
 }
 
 /** Coupon settings that make WooCommerce refuse it, whatever the plugins do. */
@@ -120,19 +117,32 @@ function whodunit_check_coupon($code, $shown) {
 
 /** Products the owner named. An empty list means no product was named. */
 function whodunit_named_products($wanted) {
-    $exact = $partial = [];
+    $exact = [];
     foreach (get_posts(['post_type' => 'product', 'numberposts' => -1, 'fields' => 'ids',
         'post_status' => ['publish', 'draft', 'pending', 'private']]) as $id) {
         $name = whodunit_text(get_the_title($id));
-        if (whodunit_says($wanted['text'], $name)) {
+        if ($wanted['product']) {
+            if (wc_strtolower(trim($name)) === wc_strtolower(trim($wanted['product']))) {
+                $exact[mb_strlen($name)][] = $id;
+            }
+        } elseif (whodunit_says($wanted['text'], $name)) {
             $exact[mb_strlen($name)][] = $id;
-        } elseif (($wanted['product'] && whodunit_says($name, $wanted['product'])) ||
-            ($wanted['coupon'] && whodunit_says($name, $wanted['coupon']))) {
-            $partial[] = $id;
         }
     }
+    if ($wanted['product'] && !$exact) {
+        whodunit_explain("No product matched “{$wanted['product']}” in the latest backup. Check the exact product name.", false);
+    }
     krsort($exact);
-    return $exact ? reset($exact) : $partial;
+    // A draft of the same product cannot be the guest's target.
+    $matches = $exact ? reset($exact) : [];
+    $published = array_values(array_filter($matches, fn($id) => get_post_status($id) === 'publish'));
+    if ($published) {
+        $matches = $published;
+    }
+    if (count($matches) > 1) {
+        whodunit_explain("More than one product matched. Choose a single, uniquely named item.", false);
+    }
+    return $matches;
 }
 
 /** Named products that a guest can buy now. Explains the first problem if there are none. */
@@ -213,10 +223,7 @@ if ($wanted === null) {
 }
 
 $products = whodunit_named_products($wanted);
-// "iphone15" can look like a coupon code. A product match wins.
-$is_product = (bool) array_filter($products, fn($id) =>
-    whodunit_says(whodunit_text(get_the_title($id)), (string) $wanted['coupon']));
-$code = whodunit_named_coupon($wanted, $is_product);
+$code = whodunit_named_coupon($wanted);
 if ($code) {
     // Codes are stored in lower case. Repeat the owner's own spelling.
     $shown = $wanted['coupon'] && wc_strtolower($wanted['coupon']) === wc_strtolower($code) ? $wanted['coupon'] : $code;

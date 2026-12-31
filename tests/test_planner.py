@@ -13,6 +13,23 @@ class PlannerTest(unittest.TestCase):
         self.planner.events = []
         self.planner.ask = Mock()
 
+    def test_named_product_without_model_and_device_names(self):
+        self.planner.ask.return_value = None
+        for text, name in [
+            ("Cannot buy Blue Hat at checkout", "Blue Hat"),
+            ("Cannot buy Blue Hat", "Blue Hat"),
+            ('Cannot add "Green Bag" to the cart', "Green Bag"),
+            ("Cannot buy iPhone15 at checkout", "iPhone15"),
+        ]:
+            result = self.planner.read(text)
+            self.assertEqual(result["product"], name)
+            self.assertIsNone(result["coupon"])
+
+    def test_legacy_planner_calls(self):
+        self.planner.ask.return_value = None
+        self.assertEqual(self.planner.classify("My discount is wrong"), "coupon")
+        self.assertEqual(self.planner.choose(["P1", "P2"], {}, ["P2"]), "P2")
+
     def test_order_only(self):
         self.planner.ask.return_value = '{"about": "coupon"}'
         for text in ("Payment failed", "I can't place an order"):

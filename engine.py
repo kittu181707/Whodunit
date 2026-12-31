@@ -145,7 +145,7 @@ def validate_result(r, baseline):
             or r.get("total") != values["total"]
         ):
             raise ValueError("Incomplete checkout response")
-        if baseline and values != baseline["totals"]:
+        if baseline and "totals" in baseline and values != baseline["totals"]:
             raise ValueError("Inconsistent verifier response")
     elif len(steps) >= len(allowed) or r["step"] != allowed[len(steps)]:
         raise ValueError("Unexpected failure step")

@@ -4,7 +4,7 @@
 
 You run a small WooCommerce shop. Several plugins updated overnight and customers can't pay. Which update did it? Rolling the whole shop back would erase the orders that came in since.
 
-Whodunit is a personal agent that finds out. It rebuilds your shop in a private lab, tries to buy something like a real customer, and undoes one change at a time until checkout works. You get a named culprit, a video of the failure and a video of the fix. Investigations never change your live store.
+Whodunit is a personal agent that finds out. It rebuilds your shop in a private lab, tries to buy something like a real customer, and undoes one change at a time until checkout works. When the evidence is strong enough, you can watch the failure and the working checkout side by side. If Whodunit cannot isolate the cause, it says so. Investigations never change your live store.
 
 ![A solved case: Mailchimp for WP and FAZ Cookie Manager broke guest checkout together](docs/board.png)
 
@@ -14,7 +14,7 @@ Whodunit is a personal agent that finds out. It rebuilds your shop in a private 
 
 1. **You complain** in your own words, such as "SAVE10 is rejected at checkout". A nightly patrol also checks without being asked.
 2. **It takes a fresh backup** and picks the newest earlier backup that passed checkout.
-3. **It checks the simple answers first.** An expired coupon or an out-of-stock product ends the case right there.
+3. **It checks the simple answers first.** A missing coupon, an ambiguous product name or an out-of-stock item stops the test before checkout.
 4. **It reproduces the failure twice** in a real browser. If it can't, it says so.
 5. **It ranks the suspects.** A model weighs which WooCommerce hooks each change touched and what the PHP log says.
 6. **It experiments.** Every trial starts from a clean copy with today's orders. Only the browser result decides who is guilty.
