@@ -55,11 +55,7 @@ def investigate(
     # Scheduled checks have no complaint. Imported scenarios rename every coupon.
     report = None
     if not (patrol or manual):
-        text = case["complaint"]
-        reader = getattr(planner, "read", None)
-        report = reader(text) if reader else None
-        if not isinstance(report, dict):
-            report = {"about": planner.classify(text), "coupon": None, "product": None}
+        report = planner.read(case["complaint"])
     if report and case["source"] != "scenario":
         case["wanted"] = {"text": case["complaint"], **report}
     case.update(
@@ -164,7 +160,7 @@ def investigate(
     def finish(verdict, detail):
         for card in cards:
             if card["status"] in ("pending", "testing", "implicated") or (
-                card["status"] == "cleared" and verdict not in ("solved", "other cause")
+                card["status"] == "cleared" and verdict != "solved"
             ):
                 card["status"] = "unproven"
         case.update(verdict=verdict, detail=detail, stage="Writing report")
@@ -309,16 +305,7 @@ def investigate(
     collect(cards, good, current, at, "\n".join(php_log(n) for n in failed))
     case["stage"] = "Ranking the suspects"
     save()
-    rank = getattr(planner, "rank", None)
-    order = rank(cards, at) if rank else None
-    # Only accept permutations of the original candidates. Older single-choice
-    # planners and unavailable rankers can still use the local evidence order.
-    if (
-        not isinstance(order, list)
-        or len(order) != len(cards)
-        or {id(x) for x in order} != {id(x) for x in cards}
-    ):
-        order = sorted(cards, key=lambda card: -card["score"])
+    order = planner.rank(cards, at)
     for place, card in enumerate(order, 1):
         card["rank"] = place
     case["model"] = planner.name

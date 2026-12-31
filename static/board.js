@@ -93,7 +93,6 @@ const progress = (c) =>
 // Name a culprit only when the experiments excluded everything else.
 const proven = (c) => !c.partial_search && c.interaction_verified !== false;
 function suspect(k, c, i) {
-  if (c.verdict === "other cause") k = { ...k, status: "unproven" };
   const closed = Boolean(c.verdict);
   const status =
     k.status === "unproven" || (closed && k.status === "pending")
@@ -296,7 +295,6 @@ function report(c) {
                 : "Cause isolated",
         healthy: "Checkout passed",
         "could not reproduce": "Could not reproduce",
-        "other cause": "Cause not isolated",
         explained: "What the store data shows",
         inconclusive: "Inconclusive",
         unsupported: "Outside scope",
@@ -319,7 +317,7 @@ function report(c) {
   const tone =
     c.verdict === "healthy"
       ? "success"
-      : ["solved", "explained", "other cause"].includes(c.verdict)
+      : ["solved", "explained"].includes(c.verdict)
         ? "finding"
         : !closed
           ? "running"

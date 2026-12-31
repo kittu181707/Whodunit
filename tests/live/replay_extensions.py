@@ -17,7 +17,7 @@ PACKAGES = {
     "mailchimp-for-wp.4.14.0.zip": "11bc5ebea2edbe9ab1ca9e41c112bea77c4636a58f5790a39a3fba66bd0b468c",
     "faz-cookie-manager.1.27.0.zip": "f528cc307dbcd22064eebfa59304e65de2c3991d7c670820b44cb99e7db49ae9",
 }
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 SETUP = """set -eu
 cd ~/whodunit/site
 test "$(wp option get home)" = http://127.0.0.1:8080

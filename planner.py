@@ -141,31 +141,6 @@ class Planner:
             self.events.append("Local inference unavailable.")
         return None
 
-    def classify(self, text):
-        """Topic-only interface for clients of the original planner."""
-        return self.read(text)["about"]
-
-    def choose(self, allowed, observations, history):
-        """Choose one permitted ID for clients that request a single action."""
-        options = [key for key in allowed if key in history] or list(allowed)
-        if not options:
-            raise ValueError("No permitted plugin choices")
-        answer = self.ask(
-            "Choose the next plugin ID to test.",
-            {"available": options, "previous": observations},
-            options,
-        )
-        chosen = answer if answer in options else options[0]
-        self.events.append(
-            f"Selected {chosen}"
-            + (
-                " because of a past conviction in Box."
-                if chosen in history
-                else " to test next."
-            )
-        )
-        return chosen
-
     def read(self, text):
         """What the owner reported. A quoted detail must appear in their own words."""
         answer = self.ask(

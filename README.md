@@ -8,7 +8,7 @@ Whodunit is a personal agent that finds out. It rebuilds your shop in a private 
 
 ![A solved case: Mailchimp for WP and FAZ Cookie Manager broke guest checkout together](docs/board.png)
 
-*A live case from 30 December, shown in the current board. Two published plugins each work alone and [block guest checkout together](https://wordpress.org/support/topic/v1-27-0-issue-with-woocommerce-checkout/). Whodunit found the pair in 8 checkouts and 242 seconds. [Evidence](docs/validation/published.json).*
+*A live case from 30 December, shown in the current board. Two published plugins each work alone and [block guest checkout together](https://wordpress.org/support/topic/v1-27-0-issue-with-woocommerce-checkout/). Whodunit found the pair in 8 checkouts and 242 seconds. [Evidence](docs/evidence/published.json).*
 
 ## How it works
 
@@ -47,6 +47,6 @@ To run investigations you need three Sprites and a Box account. Follow the [setu
 - **Doesn't cover** real payment gateways, other kinds of websites, or problems outside buying.
 - **Is a demo**, tested on a private shop with fictional customers and cash on delivery. A repair needs the owner's explicit approval.
 
-More: [setup and behavior](docs/setup.md) · [operator guide](docs/operator.md) · [measurements and limits](ENGINEERING.md) · [live test records](docs/live-checks/README.md)
+More: [setup and behavior](docs/setup.md) · [operator guide](docs/operator.md) · [measurements and limits](ENGINEERING.md) · [evidence](docs/evidence)
 
 Built for [Fly.io Hack-mas 2026](https://fly.io/hackmas/).

@@ -479,7 +479,7 @@ test("suspect cards show rank, motive and alibi and escape plugin text", () => {
   assert.ok(live.indexOf("SEO Notes</h3>") < live.indexOf("Guest Offers</h3>"));
   assert.match(live, /Prime suspect/);
 });
-test("answers from store data and unrelated failures never blame a plugin", () => {
+test("answers from store data never blame a plugin", () => {
   const cards = lineup(["unproven"]).cards;
   const told = board({
     ...sample(),
@@ -491,10 +491,6 @@ test("answers from store data and unrelated failures never blame a plugin", () =
   assert.match(told, /What the store data shows/);
   assert.match(told, /Not tested/);
   assert.doesNotMatch(told, /class="score"|class="reel"|Guilty/);
-  const other = board({ ...lineup(["cleared"]), verdict: "other cause" }).board
-    .innerHTML;
-  assert.match(other, /Cause not isolated/);
-  assert.doesNotMatch(other, /Cleared|Alibi:|Guilty/);
 });
 test("failure and fix play side by side", () => {
   const c = lineup(["guilty"], {

@@ -25,11 +25,6 @@ class PlannerTest(unittest.TestCase):
             self.assertEqual(result["product"], name)
             self.assertIsNone(result["coupon"])
 
-    def test_legacy_planner_calls(self):
-        self.planner.ask.return_value = None
-        self.assertEqual(self.planner.classify("My discount is wrong"), "coupon")
-        self.assertEqual(self.planner.choose(["P1", "P2"], {}, ["P2"]), "P2")
-
     def test_order_only(self):
         self.planner.ask.return_value = '{"about": "coupon"}'
         for text in ("Payment failed", "I can't place an order"):

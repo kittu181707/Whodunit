@@ -149,9 +149,7 @@ class Onboarding(unittest.TestCase):
 class IndependentIncident(unittest.TestCase):
     def test_archived_trials_support_pair(self):
         data = json.loads(
-            (
-                Path(__file__).parents[1] / "docs/extension-replay/report.json"
-            ).read_text()
+            (Path(__file__).parents[1] / "docs/evidence/replay.json").read_text()
         )
         case = assess(data)
         self.assertTrue(case["interaction_verified"])

@@ -32,7 +32,21 @@ python -m ops.console --org "$ORG"
 3. Only with specific owner authorization, tick the maintenance and compatibility confirmation and select **Approve and verify**. Review the browser confirmation. Wait for the post-check and database comparison. Keep the process running until a final receipt appears.
 4. If disconnected, read the journal before retrying. Use recovery only for the exact interrupted exchange. A changed database or runtime requires manual review. If the old files are restored, consult the separate fresh checkout result before reopening. The previous problem may still exist. Close the console with Ctrl+C when finished.
 
-The console uses loopback, browser origin checks and the existing Fly operator account. Any trusted local process with the same access can act as operator. Never expose the console to a shared machine, reverse proxy, public network or the model. Only the private demo supports file replacement. See [CLI and limitations](../ENGINEERING.md#repair-boundary).
+The console uses loopback, browser origin checks and the existing Fly operator account. Any trusted local process with the same access can act as operator. Never expose the console to a shared machine, reverse proxy, public network or the model. Only the private demo supports file replacement. See [the command line](#command-line).
+
+### Command line
+
+The same actions work without the console. Use the case ID, plugin slug and full digest printed for the proposal.
+
+```sh
+python ops/owner.py --org "$ORG" prepare "$CASE" "$SLUG"
+python ops/owner.py --org "$ORG" status "$CASE"
+python ops/owner.py --org "$ORG" approve "$CASE" "$DIGEST"   # only with owner approval
+python ops/owner.py --org "$ORG" reject "$CASE" "$DIGEST"
+python ops/owner.py --org "$ORG" recover "$CASE" "$DIGEST"   # only an unfinished exchange
+```
+
+A proposal expires after 30 minutes. It is refused if the evidence, files or database changed since it was prepared, if the change adds or removes a plugin, or if the update changed the database or might have. After the exchange a fresh lab check must pass. Recovery puts the original files back, so the original problem may return. No step imports an old database.
 
 ## Follow a case
 
@@ -59,42 +73,24 @@ python -m ops.import_store --org "$ORG" --origin https://shop.example \
 
 The host must be a root HTTPS site, with one standalone theme and versioned directory plugins. WordPress and PHP must match the checkpoint. The agent uses the catalog on the lab database with its checkout settings. This cannot reproduce every merchant configuration, activation hook, tax, extension state, shipping rule or payment service. The export cannot establish production health or authorize a repair. A paired store with a verified backup service is needed for full snapshots. A private staging WordPress installation supplied the tested admin exports. An independent merchant installation remains unverified.
 
-## Reproduce the engineering checks
+## Live checks
 
-The offline assessment consumes the archived observations once each. It makes no network requests.
+These use the real planner and browser on the private agent. They reset the disposable lab from checkpoint v1 and use Fly compute. Make sure no case or patrol is running, and never point them at a store.
+
+Copy `tests/live/` to a private directory on the agent, outside the app. For the published conflict, put [Mailchimp for WordPress 4.14.0](https://downloads.wordpress.org/plugin/mailchimp-for-wp.4.14.0.zip) and [FAZ Cookie Manager 1.27.0](https://downloads.wordpress.org/plugin/faz-cookie-manager.1.27.0.zip) in its `packages/` folder under their original names. The script checks their hashes. Run from the deployed app directory.
 
 ```sh
-python -m ops.assess_replay docs/extension-replay/report.json
+# A real conflict between two published plugins
+PYTHONPATH=. ../.venv/bin/python /private/live/live_published.py
+# A random hidden fault. Use "independent" for two separate faults
+PYTHONPATH=. ../.venv/bin/python /private/live/live_blind.py blind
 ```
 
-For optional live checks reserve the disposable lab exclusively, outside all agent runs and patrols. Each command replaces its disk from checkpoint v1 and consumes Fly compute. These test tools run independently of the agent lock. Never target a store. Review the [MC4WP](https://downloads.wordpress.org/plugin/mailchimp-for-wp.4.14.0.zip) and [FAZ](https://downloads.wordpress.org/plugin/faz-cookie-manager.1.27.0.zip) archives and save both under their original filenames. The replay verifies the pinned hashes. Use a new output directory.
+From a workstation, repeat the fixed set of eight trials and feed them to the investigator offline:
 
 ```sh
-python tests/replay_extensions.py --org "$ORG" --packages /private/extensions --out /private/new-run --exclusive-disposable-lab
+python tests/live/replay_extensions.py --org "$ORG" --packages /private/extensions --out /private/new-run --exclusive-disposable-lab
 python -m ops.assess_replay /private/new-run/report.json
-python -m ops.lab_check export --org "$ORG" --exclusive-disposable-lab
-python -m ops.lab_check recovery --org "$ORG" --exclusive-disposable-lab
-python -m ops.lab_check crash --org "$ORG" --exclusive-disposable-lab
 ```
 
-If the controls fail or the joint installation works, retain that result. A shortened run lacks the eight observations required by the archived interaction check. On interruption, confirm that v1 is restored before returning the lab to the agent.
-
-
-### Live selector versus recorded replay
-
-Use the authorized private agent with no concurrent lab users and a currently passing Box reference. Put the reviewed scripts `tests/live_published.py`, `tests/replay_extensions.py` and `tests/live_blind.py` in a private test directory outside the app. Put the two pinned archives into its `packages/` subdirectory. Run the following from the deployed app with that directory substituted. This uses the real planner and browser, resets the disposable lab and consumes resources. The first command archives observations under a separate Published namespace in Box. The second uses generated plugins, keeps data locally and seals a randomly selected change before diagnosis. Neither command creates merchant repair eligibility.
-
-```sh
-PYTHONPATH=. ../.venv/bin/python /private/tests/live_published.py
-PYTHONPATH=. ../.venv/bin/python /private/tests/live_blind.py content
-```
-
-### Optional WordPress administrator exercise
-
-This requires explicit permission to create a temporary lab administrator, sign in, install the exporter, change a generated test plugin and restore the disposable v1 checkpoint. Ensure no user or automation is running a case and reserve the lab for this entire exercise. The initial lock check is a preflight only. The exporter ZIP must match the reviewed source. Use a clean scenario namespace for the first reference and supply the exact authenticated lab URL. Only the site home metadata uses that origin. The test browser connects to WordPress over loopback.
-
-```sh
-python -m ops.admin_check --org "$ORG" --origin "$LAB_URL" --exporter /private/whodunit.zip --out /private/new-export --approved-disposable-login-and-reset
-```
-
-Review the exported catalog, offers and software archives. Use the import command above with `--packages /private/new-export` and the same lab origin. Run the initial.json import first, verify both receipts and confirm archival before running changed.json. Inspect both reports in Case files. The first site's directory and credentials are erased by restore. If the operator process is interrupted, inspect and restore the disposable checkpoint before further work. This test keeps the demo store separate from the lab scenario. Repeating with a new random plugin under a previously tested origin may trigger the removed-plugin guard.
+If a run is interrupted, restore v1 before returning the lab to the agent.

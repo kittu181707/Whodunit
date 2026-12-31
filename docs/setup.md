@@ -46,34 +46,74 @@ python -m unittest discover -s tests -b
 node --test tests/board.test.js
 ruff check .
 ruff format --check .
-python -m ops.assess_replay docs/extension-replay/report.json
+python -m ops.assess_replay docs/evidence/replay.json
 # Optional Chromium decision flow with a local test operator
 python -m playwright install chromium
 PYTHONPATH=. python tests/browser_owner.py
 WHODUNIT_REVIEW=/absolute/path/to/cases python -m uvicorn server:app --host 127.0.0.1
 ```
 
-For an optional real browser regression, run `PYTHONPATH=. ../.venv/bin/python tests/live_checkout.py` from a full checkout on the agent Sprite with the existing lab grants and Box connector. The lean agent deployment omits tests. This check takes the investigation lock and restores the disposable lab, reads the backup pair and tests a different item against expired, exhausted, inapplicable and valid discounts. It then changes the lab price, disables coupons and empties the available stock. The lab returns to checkpoint v1 at the end. This uses Sprite compute credits.
-
 Run commands from the repository root. A review directory contains a subdirectory per case with report.json and numbered folders for each attempt. An empty directory shows the empty state. Review mode is read-only. Use a private Sprite for real investigations.
 
 ## Provision the demo once
 
-1. Follow [the Phase 0 runbook](../phase0/SETUP.md) from the repository root. Use flyctl 0.5.34+ and [Sprites 2](https://docs.fly.io/sprites/sprites-2/overview). Confirm the Box probe, the two grants, the golden lab checkpoint and the network audit. Use the actual checkpoint ID in engine.py if it differs from v1. Keep all three URLs private. Set spending limits appropriate to your [Fly plan](https://docs.fly.io/about/free-plan/).
-2. Check the complete inventory including suspended Sprites. Fork the store only if absent and there is a third slot. Do not provision a fourth Sprite.
+You need [flyctl](https://docs.fly.io/flyctl/install) 0.5.34 or later, an organization on [Sprites 2](https://docs.fly.io/sprites/sprites-2/overview), and Bash. The Free plan allows three Sprites in total, including sleeping ones, so check the inventory first. Going over the [free allowance](https://docs.fly.io/about/free-plan) can start charges. Keep all three URLs private.
+
+1. Create the agent and build the lab.
 
 ```bash
 ORG=your-org-slug
 AGENT=whodunit-agent
 LAB=whodunit-lab
 STORE=whodunit-store
+lab_exec() { flyctl sprites exec -o "$ORG" -s "$LAB" --no-port-forward -- "$@"; }
+agent_exec() { flyctl sprites exec -o "$ORG" -s "$AGENT" --no-port-forward -- "$@"; }
+
 flyctl sprites list -o "$ORG" --json
+flyctl sprites create -o "$ORG" "$AGENT" --no-start --skip-console --json
+flyctl sprites create -o "$ORG" "$LAB" --no-start --skip-console --label whodunit-lab
+flyctl sprites spend-limit set -o "$ORG" "$AGENT" 0.25
+flyctl sprites spend-limit set -o "$ORG" "$LAB" 0.40
+
+tar -C lab/provision -cf - . | flyctl sprites exec -o "$ORG" -s "$LAB" --stdin --no-port-forward -- sh -c 'mkdir -p ~/whodunit && tar -C ~/whodunit -xf -'
+lab_exec bash /home/sprite/whodunit/install.sh
+lab_exec bash /home/sprite/whodunit/site.sh
+lab_exec /home/sprite/whodunit/.venv/bin/python /home/sprite/whodunit/checkout.py
+```
+
+The spend limits are monthly estimates for each Sprite. They don't cap the organization.
+
+Save a clean checkpoint. `engine.py` expects it to be `v1`, so change it there if yours has another ID.
+
+```bash
+lab_exec sudo systemctl stop whodunit-web mariadb
+lab_exec sync
+flyctl sprites checkpoint create -o "$ORG" -s "$LAB" --comment golden --json
+flyctl sprites checkpoint list -o "$ORG" -s "$LAB" --json
+```
+
+Let the agent run and restore the lab through native [grants](https://docs.fly.io/sprites/sprites-2/internal-network), then cut the lab off from the internet with an [egress policy](https://docs.fly.io/sprites/sprites-2/egress-policies). The last two commands prove that checkout works and that outside requests are denied. Look for `example.com` with the reason `policy_denied`. The audit can lag by about a minute.
+
+```bash
+flyctl sprites grants create -o "$ORG" whodunit-exec --source "$AGENT" --target "$LAB/sprite.exec"
+flyctl sprites grants create -o "$ORG" whodunit-restore --source "$AGENT" --target "$LAB/sprite.restore"
+lab_exec sudo systemctl stop whodunit-web mariadb
+flyctl sprites network-policy set -o "$ORG" "$LAB" --file lab/provision/deny-all.json --yes
+agent_exec sprite-env sprite exec "$LAB" --no-stream -- sudo systemctl stop whodunit-web mariadb
+agent_exec sprite-env sprite restore "$LAB" v1
+flyctl sprites exec -o "$ORG" -s "$AGENT" --no-port-forward --stdin -- python3 - < lab/provision/verify_lab.py
+flyctl sprites api -o "$ORG" "/v1/sprites/$LAB/policy/network/audit" -H 'Sprites-Api-Version: 2026-12-01'
+```
+
+2. Fork the store from the clean lab and connect Box.
+
+```bash
 flyctl sprites fork -o "$ORG" "$LAB" --checkpoint v1 --name "$STORE" --json
 flyctl sprites labels add -o "$ORG" whodunit-box "$AGENT" "$STORE"
 flyctl sprites network-policy show -o "$ORG" "$STORE" --json
 ```
 
-Verify the store inherited deny-all egress. Apply phase0/lab/deny-all.json to the store if necessary. In the dashboard set the Box connector prefix to whodunit- and require the whodunit-box label. Confirm only the store and agent are listed. This demo uses a dedicated Box account because the connector has account-wide read and write access. Keep all keys in Fly's connector setup. Restrict any OpenRouter connection to the agent.
+The store must also deny all egress. If it did not inherit the policy, apply `lab/provision/deny-all.json` to it. In the [Fly dashboard](https://fly.io/dashboard) open **Sprites → Connectors → Add connector → Box**. Use a dedicated Box account, because the connector can read and write the whole account. Turn off **Allow all sprites**, set the name prefix to `whodunit-` and require the `whodunit-box` label. Confirm that only the store and the agent are listed. Restrict any OpenRouter connection to the agent. Keys stay in the connector and never go on a Sprite.
 
 3. Install the official WordPress packages and capture the first snapshot. Only run this initial setup on a new demo store.
 
@@ -141,4 +181,4 @@ Each patrol captures a new snapshot and checks its receipt. Use `flyctl sprites 
 
 This is a private, single-store hackathon demo. It tests one item and at most one coupon. It supports simple products and fully specified variations, English WooCommerce block checkout, plain permalinks, a fictional US guest and cash on delivery. A shipping zone must cover the test address for physical products. A coupon must be usable by the guest and reduce the cart price. Email-restricted codes are skipped. A failure to establish a repeatable control prevents attribution. Mail is blocked. No real customers, banking credentials, arbitrary sites or multisite are supported. Added plugins and changed versions are candidates. A file change at an unchanged version is detected and investigated, but never repaired automatically. The demo inventory expects the standard wp_options table, one versioned plugin per folder and a versioned theme. Missing or changed schema signals are warnings. Deferred or data-only migrations may be missed, so never treat a successful lab reversion as approval for a production downgrade. The SQL dump and PHP execute inside the disposable lab. Checksums catch transfer errors but do not authenticate a malicious backup. Keep the Box account and both trusted Sprites private.
 
-The demo setup in `store/` and `phase0/` creates sample products for provisioning. Investigations do not read the provisioning fixture. In the live check, the same latest database passed twice under the earlier plugins and twice under the updated plugins. Those original updates caused no observed failure. The published plugin interaction, deliberately induced regressions and their limitations are recorded in the engineering report.
+The setup scripts in `store/` and `lab/provision/` create sample products. Investigations never read those fixtures.

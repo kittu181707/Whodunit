@@ -1,8 +1,0 @@
-Restoring checkpoint v1...
-✓ Restored to checkpoint v1
-No syntax errors detected in /home/sprite/whodunit/trial/whodunit.php
-Exported 2 products and 1 rules
-ready
-Lab pass Place order {'before': '$55.00', 'total': '$48.40', 'receipt': '$48.40', 'discount': '-$6.60'}
-Restoring checkpoint v1...
-✓ Restored to checkpoint v1
