@@ -42,6 +42,14 @@ FAILING = re.compile(
     r"refus\w*|ignored?|vanish\w*)\b",
     re.IGNORECASE,
 )
+# "My website broke" names no buying step, so checkout is the closest supported test.
+SITE = re.compile(
+    r"\b(web\s?sites?|sites?|web\s?shop|shop|store|storefront|woocommerce)\b",
+    re.IGNORECASE,
+)
+TROUBLE = re.compile(
+    r"\b(problems?|issues?|trouble|messed up|acting up|went wrong)\b", re.IGNORECASE
+)
 # SAVE10, save10 or SPRING-26, but not PHP8, HTTP500 or 24hrs.
 CODE = re.compile(
     r"\b(?!(?:PHP|HTTPS?|HTML|CSS|IE|WP|WC|WOO\w*|ERR|ERROR|UTF|SHA|MP|IOS|TLS|SSL)[-_]?\d)"
@@ -56,6 +64,21 @@ def coupon_code(text):
     return match.group(0) if match else None
 
 
+def site_wide(text):
+    """The owner says the whole shop is failing without naming a buying step."""
+    text = text.replace("’", "'")
+    return bool(
+        SITE.search(text)
+        and (FAILING.search(text) or TROUBLE.search(text))
+        and not (
+            OTHER.search(text)
+            or BUYING.search(text)
+            or ORDERING.search(text)
+            or coupon_code(text)
+        )
+    )
+
+
 def preflight(text):
     text = text.replace("’", "'")
     if text == ON_DEMAND:
@@ -63,7 +86,7 @@ def preflight(text):
     if LINK.search(text):
         return "Use Check a website for a URL. No connected store was tested."
     if not OTHER.search(text):
-        if BUYING.search(text) or ORDERING.search(text):
+        if BUYING.search(text) or ORDERING.search(text) or site_wide(text):
             return None
         # A bare code can describe a coupon. A device, campaign or post
         # identifier alongside an unrelated complaint cannot establish intent.

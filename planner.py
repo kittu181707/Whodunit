@@ -5,7 +5,7 @@ import re
 from pathlib import Path
 
 from gateway import base, call, connections
-from scope import coupon_code
+from scope import coupon_code, site_wide
 
 COUPON_WORDS = re.compile(
     r"discount|coupon|voucher|promo|\bcode\b|price|total", re.IGNORECASE
@@ -166,6 +166,7 @@ class Planner:
                 return None
             return value
 
+        source = "The model read" if body else "Keywords marked"
         about = body.get("about")
         code = coupon_code(text)
         discount = bool(COUPON_WORDS.search(text) or code)
@@ -175,6 +176,10 @@ class Planner:
             about = "coupon"
         elif about == "coupon" and ORDER_WORDS.search(text) and not discount:
             about = "checkout"
+        broad = site_wide(text)
+        if broad:
+            # The model may offer "website" as a product. Nothing specific was named.
+            about, body = "checkout", {}
         product = quoted("product")
         explicit = re.search(
             r"""\b(?:buy|purchase|order|add|product)\s+["“]([^"”]{1,60})["”]""",
@@ -209,12 +214,18 @@ class Planner:
             found["product"] = None
         details = [f"{k} {found[k]}" for k in ("coupon", "product") if found[k]]
         self.events.append(
-            ("The model read this as a " if body else "Keywords marked this as a ")
+            source
+            + " this as a "
             + about
             + " problem"
             + (" naming " + " and ".join(details) if details else "")
             + "."
         )
+        if broad:
+            self.events.append(
+                "No buying step was named, so only checkout was tested. "
+                "Other parts of the site were not checked."
+            )
         return found
 
     def rank(self, cards, step):

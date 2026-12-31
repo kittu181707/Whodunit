@@ -5,7 +5,7 @@ from test_detective import snap
 
 from casebook import execute
 from detective import investigate
-from scope import preflight
+from scope import preflight, site_wide
 
 
 class ScopeTests(unittest.TestCase):
@@ -54,6 +54,30 @@ class ScopeTests(unittest.TestCase):
             "Checkout keeps failing, no confirmation email",
         ]:
             self.assertIsNone(preflight(text))
+            self.assertFalse(site_wide(text))
+
+    def test_whole_site_complaint_runs_checkout(self):
+        for text in [
+            "My website broke",
+            "my site is down",
+            "My shop is broken",
+            "There is a problem with my store",
+            "My website isn’t working",
+            "Hey, my website broke. Can you find me what's the reason behind it?",
+        ]:
+            self.assertIsNone(preflight(text))
+            self.assertTrue(site_wide(text))
+
+    def test_site_words_do_not_admit_other_topics(self):
+        for text in [
+            "My website logo is broken",
+            "The blog on my site is missing",
+            "My store emails are not sent",
+            "My website is lovely",
+            "my site broke https://example.com",
+        ]:
+            self.assertIsNotNone(preflight(text))
+            self.assertFalse(site_wide(text) and preflight(text) is None)
 
     def test_unsupported_context(self):
         old, new = snap("1", 3), snap("2", 3)

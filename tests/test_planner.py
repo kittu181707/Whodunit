@@ -30,6 +30,12 @@ class PlannerTest(unittest.TestCase):
         for text in ("Payment failed", "I can't place an order"):
             self.assertEqual(self.planner.read(text)["about"], "checkout")
 
+    def test_whole_site_complaint_tests_checkout_and_says_so(self):
+        self.planner.ask.return_value = '{"about": "coupon", "product": "website"}'
+        found = self.planner.read("My website broke")
+        self.assertEqual(found, {"about": "checkout", "coupon": None, "product": None})
+        self.assertIn("only checkout was tested", self.planner.events[-1])
+
     def test_mixed_complaint_keeps_stricter_check(self):
         self.planner.ask.return_value = '{"about": "checkout"}'
         self.assertEqual(
