@@ -135,7 +135,10 @@ class VerifiedBackups(unittest.TestCase):
         recent = self.box.snapshot(2, "broken")
         c = check(self.box, case_id="20261231T090000Z-0002")
         self.assertEqual(c["backups"], [old["folder"], recent["folder"]])
-        self.assertEqual(len(c["runs"]), 4)
+        # The backup and database changed, but the installed plugins did not.
+        self.assertEqual([r["config"] for r in c["runs"]], ["Latest", "Latest"])
+        self.assertTrue(c["direct"])
+        self.assertTrue(passed(checkout_record(c)))
         self.box.snapshot(3, "good")
         latest = self.box.snapshot(4)
         self.box.snapshot(5, "incomplete", complete=False)
@@ -143,6 +146,16 @@ class VerifiedBackups(unittest.TestCase):
         self.assertEqual(good.folder, recent["folder"])
         self.assertEqual(current.folder, latest["folder"])
         self.assertEqual(good.verified_by, c["id"])
+
+    def test_unchanged_plugins_failed_copy_cannot_replace_working_reference(self):
+        working = self.box.snapshot(1)
+        check(self.box)
+        self.box.snapshot(2)
+        c = check(self.box, "fail", case_id="20261231T180000Z-0002")
+        self.assertEqual(c["verdict"], "inconclusive")
+        self.assertEqual(c["cards"], [])
+        self.assertEqual([r["config"] for r in c["runs"]], ["Latest", "Latest"])
+        self.assertEqual(read_pair(self.box)[0].folder, working["folder"])
 
     def test_recheck_failure_invalidates_prior_pass(self):
         self.box.snapshot(1)

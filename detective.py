@@ -26,7 +26,6 @@ def investigate(
     patrol = case["source"] == "nightly"
     first_check = good is None
     recheck = good is current
-    direct = first_check or recheck
     manual = case["source"] == "backup"
     reason = preflight(case["complaint"]) if not (patrol or manual) else None
     connected = "workspace" in case
@@ -52,6 +51,10 @@ def investigate(
         save()
         return
     cards = [] if first_check else diff(good, current)
+    # With nothing to undo, "Control" and "Latest" would run the same cart
+    # against exactly the same files and database. Only Latest can qualify
+    # the new backup, so run its two independent checks just once.
+    direct = not cards
     for i, c in enumerate(cards, 1):
         c["id"] = f"P{i}"
         c["prior"] = c["slug"] in history
@@ -82,6 +85,10 @@ def investigate(
     elif case["verified_by"]:
         case["events"].append(
             f"Selected {good.name} because it passed checkout twice in check {good.verified_by}."
+        )
+    if direct and not first_check and not recheck:
+        case["events"].append(
+            "No plugin changes to undo. Checking the latest copy without a duplicate control."
         )
     if case.get("context"):
         case["events"].append(
@@ -228,6 +235,8 @@ def investigate(
                 else " It can serve as the first verified reference."
                 if first_check
                 else " This verifies the previous result."
+                if recheck
+                else " No plugin changes were found."
             ),
         )
     # Both plugin sets must see the latest orders, products and coupon rules.
