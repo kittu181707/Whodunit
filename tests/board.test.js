@@ -122,6 +122,36 @@ test("completed passing reports show the verifier finding alone", () => {
   assert.match(html, /No finding/);
 });
 
+test("a connected shop keeps its own view, fix and wording", () => {
+  const shop = {
+    ...sample(),
+    id: "20270101T000000Z-abcd",
+    source: "backup",
+    complaint: "Plugins changed",
+    workspace: "a1",
+    scenario_origin: "https://shop.example/",
+    backups: ["1", "2"],
+    verified_by: "case",
+  };
+  const page = board(shop, {
+    mine: true,
+    store: {
+      state: "ready",
+      name: "<Shop>",
+      origin: "https://shop.example/",
+      health: "Checkout failed",
+      fix: { case: shop.id, slug: "guest-offers", from: "1.1", to: "1.0" },
+    },
+  });
+  const html = page.board.innerHTML;
+  assert.match(html, /Guest Offers<\/b> · 1\.1 → 1\.0/);
+  assert.match(html, /shop\.example\/wp-admin\/tools\.php\?page=whodunit/);
+  assert.doesNotMatch(html, /app\.box\.com|Scenario replay/);
+  assert.equal(page.backup.hidden, true);
+  assert.equal(page.open.disabled, false);
+  assert.doesNotMatch(page.pair.innerHTML, /<Shop>/);
+});
+
 test("backup action is unavailable for offline reviews and during a case", async () => {
   for (const flags of [{ readonly: true }, { busy: true }]) {
     const page = board(sample(), flags, () => assert.fail("duplicate backup"));
@@ -155,7 +185,7 @@ test("a single button click submits only a fixed action and selects its case", a
     };
   });
   await Promise.all([page.backup.onclick(), page.backup.onclick()]);
-  assert.deepEqual(urls, ["/api/backup-and-check", "/api/board"]);
+  assert.deepEqual(urls, ["/api/backup-and-check", "/api/board?mine=0"]);
   assert.match(page.board.innerHTML, /On-demand backup and checkout/);
   assert.match(page.board.innerHTML, /Verified backup/);
   assert.equal(page.backup.disabled, false);

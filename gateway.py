@@ -40,7 +40,7 @@ def call(url, body=None, kind="application/json", limit=2_000_000):
             time.sleep(delays[attempt])
 
 
-def request(url, body, kind, limit, redirects):
+def request(url, body, kind, limit, redirects, method=None):
     u = urlsplit(url)
     if not redirects and u.netloc == "sprite.internal" and u.scheme == "http":
         c = http.client.HTTPConnection(u.hostname, timeout=90)
@@ -55,17 +55,17 @@ def request(url, body, kind, limit, redirects):
         raise ValueError("Unexpected gateway or redirect")
     try:
         c.request(
-            "GET" if body is None else "POST",
+            method or ("GET" if body is None else "POST"),
             u.path + ("?" + u.query if u.query else ""),
             body,
             {"Content-Type": kind} if body else {},
         )
         r = c.getresponse()
-        if r.status in (301, 302, 303, 307, 308) and body is None:
+        if r.status in (301, 302, 303, 307, 308) and body is None and method is None:
             return request(
                 r.getheader("Location", ""), None, kind, limit, redirects + 1
             )
-        if r.status not in (200, 201):
+        if r.status not in (200, 201, 204):
             renewing = (
                 r.status == 500
                 and body is None
@@ -170,3 +170,14 @@ class Box:
         if entry.get("size", len(data)) != len(data):
             raise ValueError("Short upload")
         return number(entry["id"])
+
+    def remove(self, folder):
+        """Delete one folder and everything in it. Sent once, never repeated."""
+        request(
+            f"{self.root}/2.0/folders/{number(folder)}?recursive=true",
+            None,
+            "application/json",
+            2_000_000,
+            0,
+            "DELETE",
+        )

@@ -30,21 +30,38 @@ const box = (id, label) =>
       esc(label) +
       " ↗</a>"
     : "";
+// The archive belongs to this board's operator. A shop owner sees the evidence here.
+const shelf = (c, id, label) => (c.workspace ? "" : box(id, label));
 const media = (c, r, file) =>
   "/evidence/" + encodeURIComponent(c.id) + "/" + r.n + "/" + file;
+const CASE = /^\d{8}T\d{6}Z-[0-9a-f]{4}$/;
+const hash =
+  typeof location !== "undefined" && location.hash
+    ? location.hash.slice(1)
+    : "";
+const remembered = (key, value) => {
+  try {
+    if (value === undefined) return localStorage.getItem(key);
+    localStorage.setItem(key, value);
+  } catch {
+    // Private windows may refuse storage. The choice then lasts for this visit.
+  }
+  return null;
+};
+// An old operator import has no private view, so it cannot be rechecked here.
+const replay = (c) => !!c?.scenario_origin && !c.workspace;
 let state = { cases: [] },
-  selected =
-    typeof location !== "undefined" &&
-    /^#\d{8}T\d{6}Z-[0-9a-f]{4}$/.test(location.hash)
-      ? location.hash.slice(1)
-      : null,
+  mine = remembered("shop") === "mine",
+  selected = CASE.test(hash) ? hash : null,
   current = null,
   rendered = "",
   timer;
 const nameOf = (c) =>
   c.source === "nightly"
     ? "Night patrol"
-    : "Case #" + c.id.slice(-4).toUpperCase();
+    : c.workspace && c.source === "backup"
+      ? c.complaint
+      : "Case #" + c.id.slice(-4).toUpperCase();
 const words = {
   wp: "WP",
   seo: "SEO",
@@ -169,7 +186,8 @@ const latestPage = (c) =>
 function log(c, page = latestPage(c)) {
   const first = page * pageSize;
   const last = Math.min(first + pageSize, c.runs.length);
-  const link = box(
+  const link = shelf(
+    c,
     c.box,
     c.archived ? "View evidence in Box" : "Filing in Box",
   );
@@ -303,13 +321,17 @@ function report(c) {
       ? "Ranking the suspects…"
       : "Investigating…";
   const snapshot = c.backups || [];
-  const caption = c.scenario_origin
-    ? "Scenario · " + esc(c.scenario_origin) + " · Isolated catalog replay"
-    : c.source === "backup"
-      ? "On-demand backup and checkout"
-      : c.source === "nightly"
-        ? "Scheduled checkout test"
-        : "“" + esc(c.complaint) + "”";
+  const caption = c.workspace
+    ? c.source === "backup"
+      ? esc(c.complaint)
+      : "“" + esc(c.complaint) + "”"
+    : c.scenario_origin
+      ? "Scenario · " + esc(c.scenario_origin) + " · Isolated catalog replay"
+      : c.source === "backup"
+        ? "On-demand backup and checkout"
+        : c.source === "nightly"
+          ? "Scheduled checkout test"
+          : "“" + esc(c.complaint) + "”";
   const overview = !selected;
   const noTest =
     !c.runs.length ||
@@ -334,7 +356,8 @@ function report(c) {
   const snapshotLinks = [
     c.direct
       ? ""
-      : box(
+      : shelf(
+          c,
           snapshot[0],
           c.verified_by
             ? "Verified backup · " + backupTime(c.good)
@@ -342,7 +365,8 @@ function report(c) {
               ? "Earlier plugin versions"
               : "Control backup",
         ),
-    box(
+    shelf(
+      c,
       snapshot[1],
       c.current ? "Latest backup · " + backupTime(c.current) : "Latest backup",
     ),
@@ -380,12 +404,13 @@ function report(c) {
       : "") +
     "</details></details>";
   const review = remedies(c);
-  return `<div class="casehead"><div><h2>${overview ? (c.scenario_origin ? "Scenario replay" : "Latest case") : "Case details"}</h2>
+  return `<div class="casehead"><div><h2>${overview ? (replay(c) ? "Scenario replay" : "Latest case") : "Case details"}</h2>
 <span class="num">#${esc(c.id.slice(-4).toUpperCase())}</span><span class="meta">${fmt(c.started)}</span></div>
 <button id="ask-case">${icon("M10 4q1 8 9 9-8 1-9 9-1-8-9-9 8-1 9-9ZM19 2v6m-3-3h6")}Ask Whodunit</button></div>
 <div class="grid">${intro}${cartSummary(c)}${suspects}${log(c)}${evidence(c)}${review}${notes}</div>`;
 }
 function remedies(c) {
+  if (c.workspace) return shopNote(c);
   if (c.scenario_origin)
     return '<div class="notes"><h2>Scenario replay</h2><p>General coupon rules and virtual products on a clean lab database. This result cannot verify the original checkout, site configuration or order preservation. No repair access.</p></div>';
   if (c.verdict !== "solved" || !c.validated_alternatives?.length) return "";
@@ -538,7 +563,7 @@ $("question").onsubmit = async (e) => {
     return;
   }
   if (current?.scenario_origin) {
-    $("answer").textContent = "Return to the paired store to check a URL.";
+    $("answer").textContent = "Switch to the demo shop to check a URL.";
     return;
   }
   $("ask").disabled = true;
@@ -651,9 +676,7 @@ function notifyOwner(h) {
 }
 // Only observed checkouts on the paired store's latest plugins belong in this strip.
 function recentRuns(list) {
-  const unique = new Map(
-    list.filter((c) => !c.scenario_origin).map((c) => [c.id, c]),
-  );
+  const unique = new Map(list.filter((c) => !replay(c)).map((c) => [c.id, c]));
   return [...unique.values()]
     .sort((a, b) => b.id.localeCompare(a.id))
     .flatMap((c) =>
@@ -682,7 +705,7 @@ function recentRuns(list) {
 function navigation(list) {
   $("count").textContent = state.cases.length;
   $("page-title").textContent = selected
-    ? current?.scenario_origin
+    ? replay(current)
       ? "Scenario replay"
       : nameOf(current)
     : "Overview";
@@ -700,14 +723,14 @@ function navigation(list) {
   $("context").textContent = current
     ? nameOf(current) +
       " · " +
-      (current.scenario_origin || $("store").textContent)
+      (replay(current) ? current.scenario_origin : $("store").textContent)
     : "Check a public page";
   $("previous").hidden = !state.cases.length;
   const recent = state.cases
     .slice(0, 5)
     .map(
       (c) =>
-        `<button data-id="${esc(c.id)}" title="${esc(c.complaint)}"><span class="dot ${esc(c.verdict || "")}"></span><span>${esc(nameOf(c))}</span><small>${c.scenario_origin ? "Scenario" : c.source === "backup" ? "Backup" : c.source === "nightly" ? "Auto" : "Manual"}</small></button>`,
+        `<button data-id="${esc(c.id)}" title="${esc(c.complaint)}"><span class="dot ${esc(c.verdict || "")}"></span><span>${esc(nameOf(c))}</span><small>${replay(c) ? "Scenario" : c.source === "backup" ? (c.workspace ? "Auto" : "Backup") : c.source === "nightly" ? "Auto" : "Manual"}</small></button>`,
     )
     .join("");
   if ($("recent").innerHTML !== recent) $("recent").innerHTML = recent;
@@ -717,8 +740,8 @@ function navigation(list) {
 }
 function summary() {
   const h = state.health;
-  $("bell").hidden = !h || !!current?.scenario_origin;
-  if (!h || current?.scenario_origin) {
+  $("bell").hidden = !h || replay(current);
+  if (!h || replay(current)) {
     $("health").hidden = true;
     return;
   }
@@ -772,7 +795,7 @@ function render() {
   // A manual staging replay must not take over the paired shop on the next visit.
   current =
     list.find((c) => c.id === selected) ||
-    list.find((c) => !c.scenario_origin) ||
+    list.find((c) => !replay(c)) ||
     list[0];
   if (current?.id !== selected) selected = null;
   summary();
@@ -788,14 +811,13 @@ function render() {
       .catch(() => {});
   }
   $("store").textContent =
+    (state.mine && state.store?.name) ||
     current?.baseline?.selection.store ||
     current?.scenario_origin ||
     "WooCommerce store";
-  $("connected").textContent = state.store_url
-    ? "Connected shop · " + state.store_url
-    : "No store URL paired. Public checks never open a case.";
-  $("backup").disabled =
-    state.busy || state.readonly || !!current?.scenario_origin;
+  pairing();
+  $("backup").hidden = !!state.mine;
+  $("backup").disabled = state.busy || state.readonly || replay(current);
   $("backup").title = state.readonly
     ? "Read-only evidence copy"
     : "Save a fresh snapshot in Box and check it in the isolated lab";
@@ -804,51 +826,66 @@ function render() {
       ? "Checking backup…"
       : "Back up and check now";
   $("open").disabled =
-    state.busy || state.readonly || !!current?.scenario_origin;
-  if (current?.scenario_origin) {
-    $("connected").textContent =
-      "Manual scenario · " +
-      current.scenario_origin +
-      " · Upload a fresh export to recheck. The paired store is separate.";
-    $("backup-label").textContent = "Manual scenario";
-  }
+    state.busy ||
+    state.readonly ||
+    replay(current) ||
+    (!!state.mine && !state.cases.length);
+  $("fresh").textContent = state.mine
+    ? "Whodunit uses the newest copy of your shop, sent " +
+      (state.store?.copied ? fmt(state.store.copied) : "earlier") +
+      ". To include today’s changes, start from Tools → Whodunit in WordPress."
+    : "Whodunit takes a fresh backup and rebuilds the shop in a private lab.";
   $("open").title = state.readonly
     ? "Read-only evidence copy"
     : state.busy
       ? "A checkout is in progress"
       : "Open a new case";
   const p = state.patrol;
-  $("patrol").disabled = !p || !!current?.scenario_origin;
+  $("patrol").hidden = !!state.mine;
+  $("patrol").disabled = !p || replay(current);
   $("patrol").title = p
     ? "Night patrol · " + (p.verdict || "running")
     : "No patrol yet";
   $("limit").textContent = state.attempt_budget || 12;
   navigation(list);
-  const key = JSON.stringify([current, selected, state.readonly]);
+  const key = JSON.stringify([
+    current,
+    selected,
+    state.readonly,
+    state.mine && !current && state.store,
+  ]);
   if (rendered !== key) {
     rendered = key;
     $("board").innerHTML = current
       ? report(current)
-      : '<article class="sheet empty"><h2>No cases yet</h2><p>Open a new case to test the connected checkout in the lab.</p></article>';
+      : state.mine
+        ? '<article class="sheet empty"><h2>' +
+          esc(shopState(state.store).title) +
+          "</h2><p>" +
+          esc(shopState(state.store).text) +
+          "</p></article>"
+        : '<article class="sheet empty"><h2>No cases yet</h2><p>Open a new case to test the connected checkout in the lab.</p></article>';
   }
 }
 async function refresh() {
   clearTimeout(timer);
   try {
     const requested = selected;
+    const shop = mine;
     const extra =
-      /^\d{8}T\d{6}Z-[0-9a-f]{4}$/.test(requested) &&
+      CASE.test(requested) &&
       requested !== state.patrol?.id &&
       !state.cases.slice(0, 50).some((c) => c.id === requested);
     const response = await fetch(
-      extra
-        ? "/api/board?include=" + encodeURIComponent(requested)
-        : "/api/board",
+      "/api/board?mine=" +
+        (mine ? 1 : 0) +
+        (extra ? "&include=" + encodeURIComponent(requested) : ""),
     );
     if (!response.ok) throw Error("Connection failed");
     const next = await response.json();
-    if (requested !== selected) return refresh();
+    if (requested !== selected || shop !== mine) return refresh();
     state = next;
+    mine = !!state.mine;
     if ($("backup-error").textContent === "Connection lost. Reconnecting…")
       $("backup-error").hidden = true;
     render();
@@ -865,12 +902,16 @@ async function refresh() {
       (typeof localStorage !== "undefined" &&
         localStorage.getItem("alerts") === "on")) &&
     (state.busy ||
-      !current ||
-      ($("backup").disabled && !state.readonly && !current?.scenario_origin) ||
+      (!current && !state.mine) ||
+      moving.includes(state.store?.state) ||
+      ($("backup").disabled && !state.readonly && !replay(current)) ||
       (typeof localStorage !== "undefined" &&
         localStorage.getItem("alerts") === "on"))
   )
-    timer = setTimeout(refresh, state.busy ? 3000 : 30000);
+    timer = setTimeout(
+      refresh,
+      state.busy ? 3000 : moving.includes(state.store?.state) ? 8000 : 30000,
+    );
 }
 function moveTo(id) {
   selected = id;
@@ -909,7 +950,7 @@ function filterCases() {
           (c.source === "nightly"
             ? " #" + esc(c.id.slice(-4).toUpperCase())
             : "") +
-          (c.scenario_origin ? " · " + esc(c.scenario_origin) : "") +
+          (replay(c) ? " · " + esc(c.scenario_origin) : "") +
           " · " +
           fmt(c.started) +
           "</small>" +
@@ -947,43 +988,166 @@ $("assistant").onclick = () => {
   $("query").focus();
 };
 $("settings").onclick = () => $("connection").showModal();
-$("preview").onchange = async () => {
-  const file = $("preview").files[0];
-  const label = $("preview-status");
-  if (!file) return;
+// States that change without a click in this window.
+const moving = ["waiting", "queued", "checking"];
+function shopState(store) {
+  const step = {
+    waiting: [
+      "Waiting for your shop",
+      "Install the plugin and authorize it in WordPress. This page follows along.",
+    ],
+    queued: [
+      "Your copy arrived",
+      "Waiting for the lab. One shop is tested at a time.",
+    ],
+    checking: [
+      "Testing checkout",
+      "A browser is buying something on the private copy of your shop.",
+    ],
+    problem: ["Nothing was tested", store?.problem],
+    ready: [store?.health || "Connected", store?.case?.detail],
+  }[store?.state || "waiting"];
+  return { title: step[0], text: step[1] || "" };
+}
+function shopNote(c) {
+  const fix = state.store?.fix;
+  const admin =
+    (state.store?.origin || "") + "wp-admin/tools.php?page=whodunit";
+  return (
+    '<div class="notes repair"><h2>' +
+    (fix?.case === c.id
+      ? "The fix that worked in the lab"
+      : "What was tested") +
+    "</h2>" +
+    (fix?.case === c.id
+      ? "<p><b>" +
+        esc(pretty(fix.slug)) +
+        "</b> · " +
+        esc(fix.from) +
+        " → " +
+        esc(fix.to) +
+        '</p><p>Put the earlier version back from your own WordPress. Whodunit then checks the shop again.</p><p><a target="_blank" rel="noopener noreferrer" href="' +
+        esc(admin) +
+        '">Review the fix in WordPress ↗</a></p>'
+      : "") +
+    "<p>Your plugins and theme, with your public products and general discounts. Orders, customers, plugin settings, payment providers and other WordPress versions are not part of this test.</p></div>"
+  );
+}
+let paired = "";
+function pairing() {
+  const store = state.store;
+  $("shops").hidden = !store;
+  for (const b of $("shops").children || [])
+    b.className = !!b.dataset.mine === !!state.mine ? "active" : "";
+  $("settings-label").textContent = store
+    ? "Store connection"
+    : "Connect my store";
+  const { title: heading, text } = shopState(store);
+  $("connected").textContent = store
+    ? (store.name ? store.name + " · " : "") + heading + ". " + text
+    : "Whodunit tests your real plugins and theme on a private copy, then watches every plugin update.";
+  const key = JSON.stringify([store?.state, store?.origin, state.connect]);
+  if (key === paired) return;
+  paired = key;
+  const steps = (at) =>
+    '<ol class="steps">' +
+    [
+      [
+        "Download the plugin",
+        '<a class="dark" href="/wordpress/whodunit.zip">Download whodunit.zip</a> It is already paired with this browser, so do not share it.',
+      ],
+      [
+        "Install it in WordPress",
+        "Plugins → Add New → Upload Plugin, then Activate.",
+      ],
+      [
+        "Authorize",
+        "Open Tools → Whodunit. Read what is sent, then choose Authorize.",
+      ],
+      [
+        "First verified copy",
+        "Whodunit buys something twice on the copy. Both orders must pass.",
+      ],
+    ]
+      .map(
+        ([name, body], n) =>
+          `<li class="${n < at ? "done" : n === at ? "now" : ""}"><b>${name}</b><span>${body}</span></li>`,
+      )
+      .join("") +
+    "</ol>";
+  $("pair").innerHTML = !store
+    ? state.connect
+      ? '<button class="dark" id="connect">Connect my WooCommerce store</button><p>Needs WooCommerce on a single site with a standard theme. Use a staging site if you have one.</p>'
+      : "<p>This board is not accepting other shops.</p>"
+    : (store.origin
+        ? store.state === "ready"
+          ? '<p><a target="_blank" rel="noopener noreferrer" href="' +
+            esc(store.origin) +
+            'wp-admin/tools.php?page=whodunit">Open Whodunit in your WordPress ↗</a></p>'
+          : steps(3)
+        : steps(0)) +
+      '<button id="disconnect">' +
+      (store.origin ? "Disconnect and delete every copy" : "Cancel") +
+      "</button>";
+}
+async function post(path, body) {
+  const r = await fetch(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Whodunit": "board" },
+    body: JSON.stringify(body || {}),
+  });
+  const d = await r.json();
+  if (!r.ok)
+    throw Error(typeof d.detail === "string" ? d.detail : "Try again.");
+  return d;
+}
+function view(next) {
+  mine = next;
+  remembered("shop", next ? "mine" : "demo");
+  moveTo(null);
+  return refresh();
+}
+$("shops").onclick = (e) => {
+  if (e.target.dataset.mine !== undefined) view(!!e.target.dataset.mine);
+};
+$("pair").onclick = async (e) => {
+  const button = e.target.closest("button");
+  if (!button) return;
+  const leaving = button.id === "disconnect";
+  if (leaving && state.store?.origin && button.dataset.sure !== "yes") {
+    button.dataset.sure = "yes";
+    button.textContent = "Delete every copy and case? Press again to confirm";
+    return;
+  }
+  button.disabled = true;
+  $("pair-error").hidden = true;
   try {
-    if (file.size > 128000) throw Error();
-    const data = JSON.parse(await file.text());
-    const age = Date.now() - Date.parse(data.timestamp);
-    if (
-      data.format !== 2 ||
-      !data.software ||
-      !Number.isFinite(age) ||
-      age < -60000 ||
-      !Array.isArray(data.products) ||
-      !Array.isArray(data.offers) ||
-      new URL(data.origin).protocol !== "https:"
-    )
-      throw Error();
-    label.textContent =
-      age > 3600000
-        ? "This file expired. Download a fresh export."
-        : new URL(data.origin).hostname +
-          " · " +
-          data.products.length +
-          (data.products.length === 1 ? " product · " : " products · ") +
-          data.offers.length +
-          (data.offers.length === 1 ? " offer · " : " offers · ") +
-          Object.keys(data.software).length +
-          " software fingerprints. " +
-          (data.products.length
-            ? "Confirm the store name before sharing. The importer will check each archive."
-            : "No usable item. Add a visible, in-stock virtual product before exporting.");
-  } catch {
-    label.textContent =
-      "Choose an unmodified export from the latest WordPress exporter.";
+    await post(leaving ? "/api/store/disconnect" : "/api/store");
+    paired = "";
+    await view(!leaving);
+  } catch (error) {
+    $("pair-error").hidden = false;
+    $("pair-error").textContent = error.message;
+    button.disabled = false;
   }
 };
+// WordPress opens this board with the shop's own link. Drop it from the address bar at once.
+async function arrive() {
+  const link = /^connect=(wd_[0-9a-f]{12}_[\w-]{43})(?:&case=([\w-]+))?$/.exec(
+    hash,
+  );
+  if (!link) return;
+  history.replaceState(null, "", "/");
+  try {
+    await post("/api/store/open", { token: link[1] });
+    mine = true;
+    remembered("shop", "mine");
+    selected = CASE.test(link[2] || "") ? link[2] : null;
+  } catch (error) {
+    $("backup-error").hidden = false;
+    $("backup-error").textContent = error.message;
+  }
+}
 $("bell").onclick = () => $("notifications").showModal();
 function menu(open) {
   $("sidebar").classList.toggle("visible", open);
@@ -992,6 +1156,10 @@ function menu(open) {
   if (open) $("home").focus();
 }
 if (typeof window !== "undefined") {
+  // The same link can arrive in a tab where the board is already open.
+  window.addEventListener("hashchange", () => {
+    if (location.hash.startsWith("#connect=")) location.reload();
+  });
   window
     .matchMedia("(max-width: 1000px)")
     .addEventListener("change", () => menu(false));
@@ -1164,7 +1332,7 @@ $("complaint").onsubmit = async (e) => {
   e.preventDefault();
   $("submit").disabled = true;
   try {
-    const r = await fetch("/api/cases", {
+    const r = await fetch("/api/cases?mine=" + (state.mine ? 1 : 0), {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Whodunit": "board" },
       body: JSON.stringify({ complaint: $("message").value.trim() }),
@@ -1184,7 +1352,8 @@ $("complaint").onsubmit = async (e) => {
     $("submit").disabled = false;
   }
 };
-refresh();
+if (hash.startsWith("connect=")) arrive().finally(refresh);
+else refresh();
 
 document.addEventListener("visibilitychange", () => {
   if (

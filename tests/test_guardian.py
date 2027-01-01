@@ -250,6 +250,7 @@ class Evidence(unittest.TestCase):
             patch.object(server, "DATA", Path(folder)),
             patch.object(server, "READONLY", True),
         ):
+            visitor = Mock(cookies={})
             for i in range(52):
                 token = f"20261230T000000Z-{i:04x}"
                 entry = Path(folder) / token
@@ -259,10 +260,12 @@ class Evidence(unittest.TestCase):
                         self.case | {"opened": i != 1, "id": token, "source": "owner"}
                     )
                 )
-            self.assertEqual(len(server.board_snapshot()["cases"]), 50)
+            self.assertEqual(len(server.board_snapshot(visitor)["cases"]), 50)
             self.assertEqual(len(server.cases(full=True)["cases"]), 52)
             old = "20261230T000000Z-0000"
-            self.assertEqual(server.board_snapshot(include=old)["cases"][-1]["id"], old)
+            self.assertEqual(
+                server.board_snapshot(visitor, include=old)["cases"][-1]["id"], old
+            )
 
     def test_offer_only_qualified_demo_changes(self):
         cases = [

@@ -19,13 +19,25 @@ Whodunit is a personal agent that finds out. It rebuilds your shop in a private 
 5. **It ranks the suspects.** A model weighs which WooCommerce hooks each change touched and what the PHP log says.
 6. **It experiments.** Every trial starts from a clean copy with today's orders. Only the browser result decides who is guilty.
 
+## Connect your own shop
+
+No operator, no review queue, no code.
+
+1. **Choose Connect my WooCommerce store** on the board and download the plugin. It is already paired with your browser.
+2. **Install it and authorize** in WordPress under Tools → Whodunit. It lists exactly what is sent: your plugin and theme files, up to 20 public products and general discount rules. Orders, customers, passwords and coupon codes stay on your site.
+3. **Whodunit buys something twice** on a private copy. Two passes make it your first verified backup.
+4. **It watches from then on.** After a plugin changes, the site sends a new copy and the next investigation starts by itself.
+5. **You decide on the fix.** WordPress can put the tested earlier version back with one click. It accepts the files only if they match the fingerprint your site recorded itself.
+
+Your cases are visible only in your browser and your WordPress admin. Disconnecting deletes every copy.
+
 ## Why Sprites and connectors
 
 | | |
 | --- | --- |
 | **A lab it can wreck** | Each trial restores a checkpoint in about 3 seconds, then installs a different set of plugins. |
 | **A sealed room** | The lab holds no keys and has no outside network, so a cloned shop can't email customers or charge cards. |
-| **Three private Sprites** | The agent, the lab and the demo store. The agent can only restore and run the lab. |
+| **Three Sprites** | The agent with its board, the lab and the demo store. The agent can only restore and run the lab. |
 | **Box connector** | Backups, recordings, reports and past convictions. The agent reads its own case history from Box. |
 | **OpenRouter connector** | Reads the complaint and ranks suspects. Keys stay in Fly's gateway. No plugin code, logs or customer data are sent. |
 
@@ -43,9 +55,10 @@ To run investigations you need three Sprites and a Box account. Follow the [setu
 ## What it can and can't do
 
 - **Handles** checkout and coupon failures caused by a plugin update, a new plugin, a silent file change, or two plugins that clash.
-- **Says so and stops** when the cause is something else, results are flaky, or WordPress, PHP or the theme changed too.
+- **Says so and stops** when the cause is something else or results are flaky. It names WordPress, PHP and theme changes but can't undo them.
 - **Doesn't cover** real payment gateways, other kinds of websites, or problems outside buying.
-- **Is a demo**, tested on a private shop with fictional customers and cash on delivery. A repair needs the owner's explicit approval.
+- **Tests connected shops without their settings.** The copy has your real plugins and theme but not your database, so a fault that depends on plugin settings can be missed. Child themes and multisite are not supported yet.
+- **Is a demo**, tested with fictional customers and cash on delivery. A repair needs the owner's explicit approval.
 
 More: [setup and behavior](docs/setup.md) · [operator guide](docs/operator.md) · [measurements and limits](ENGINEERING.md) · [evidence](docs/evidence)
 

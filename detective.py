@@ -29,7 +29,10 @@ def investigate(
     direct = first_check or recheck
     manual = case["source"] == "backup"
     reason = preflight(case["complaint"]) if not (patrol or manual) else None
-    changes = [] if reason else unsupported_changes(good, current)
+    connected = "workspace" in case
+    # A connected shop keeps its own theme and platform in every attempt. Those
+    # changes limit the conclusion but do not stop plugin experiments.
+    changes = [] if reason or connected else unsupported_changes(good, current)
     if reason or changes:
         case.update(
             verdict="unsupported",
@@ -56,7 +59,7 @@ def investigate(
     report = None
     if not (patrol or manual):
         report = planner.read(case["complaint"])
-    if report and case["source"] != "scenario":
+    if report and not case.get("scenario_origin"):
         case["wanted"] = {"text": case["complaint"], **report}
     case.update(
         cards=cards,
@@ -72,11 +75,19 @@ def investigate(
     )
     if first_check:
         case["events"].append(
-            "No verified backup yet. Checking the latest backup twice before using it as a reference."
+            "Only things Whodunit cannot undo have changed, so the shop was tested as it is now."
+            if case.get("context")
+            else "No verified backup yet. Checking the latest backup twice before using it as a reference."
         )
     elif case["verified_by"]:
         case["events"].append(
             f"Selected {good.name} because it passed checkout twice in check {good.verified_by}."
+        )
+    if case.get("context"):
+        case["events"].append(
+            "Also changed since the last working copy: "
+            + ", ".join(case["context"])
+            + ". Every attempt used the current ones."
         )
     save()
 
@@ -158,6 +169,8 @@ def investigate(
     facts = {}
 
     def finish(verdict, detail):
+        if case.get("context") and verdict == "inconclusive":
+            detail += " Also changed: " + ", ".join(case["context"]) + "."
         for card in cards:
             if card["status"] in ("pending", "testing", "implicated") or (
                 card["status"] == "cleared" and verdict != "solved"
@@ -210,7 +223,9 @@ def investigate(
             "healthy" if patrol or manual else "could not reproduce",
             f"The latest backup passed checkout twice at {total}."
             + (
-                " It can serve as the first verified reference."
+                " This is the new verified reference."
+                if case.get("context")
+                else " It can serve as the first verified reference."
                 if first_check
                 else " This verifies the previous result."
             ),
@@ -296,7 +311,7 @@ def investigate(
             "inconclusive",
             "The same checkout failure repeated on an unchanged snapshot. See the open incident. No new cause was assigned.",
         )
-    if not compatible(good, current) or not cards:
+    if not (connected or compatible(good, current)) or not cards:
         return finish(
             "inconclusive",
             "There is no supported plugin comparison for these backups.",

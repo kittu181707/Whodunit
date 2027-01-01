@@ -57,7 +57,7 @@ Run commands from the repository root. A review directory contains a subdirector
 
 ## Provision the demo once
 
-You need [flyctl](https://docs.fly.io/flyctl/install) 0.5.34 or later, an organization on [Sprites 2](https://docs.fly.io/sprites/sprites-2/overview), and Bash. The Free plan allows three Sprites in total, including sleeping ones, so check the inventory first. Going over the [free allowance](https://docs.fly.io/about/free-plan) can start charges. Keep all three URLs private.
+You need [flyctl](https://docs.fly.io/flyctl/install) 0.5.34 or later, an organization on [Sprites 2](https://docs.fly.io/sprites/sprites-2/overview), and Bash. The Free plan allows three Sprites in total, including sleeping ones, so check the inventory first. Going over the [free allowance](https://docs.fly.io/about/free-plan) can start charges. Keep the lab and store URLs private. The board can be public: connected shops' cases stay private, but any visitor can start runs, so set a spend limit on each Sprite.
 
 1. Create the agent and build the lab.
 

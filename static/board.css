@@ -1478,29 +1478,3 @@ main {
 #notifications button:not(.x) {
   margin-top: 3px;
 }
-
-.access {
-  display: grid;
-  grid-template-columns: minmax(85px, 1fr) 2fr;
-  gap: 15px;
-  padding: 18px 0;
-  margin: 18px 0;
-  border-block: 1px solid var(--line);
-  font-size: 13px;
-}
-.access dt {
-  font-weight: 640;
-}
-.access dd {
-  text-align: left;
-  color: var(--muted);
-  font-weight: 450;
-}
-.export li {
-  padding-bottom: 10px;
-  font-size: 13.5px;
-}
-#preview {
-  margin-top: 8px;
-  font-size: 13px;
-}

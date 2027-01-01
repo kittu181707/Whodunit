@@ -54,24 +54,21 @@ Ask about the cart, tests, changed plugins, previous incidents, orders or a repa
 
 The board shows the latest paired check and most recent qualifying pass. It flags a pass older than 24 hours when still the latest result. **Enable browser alerts** requires browser permission and an open board. Background tab throttling, suspended Sprites and unavailable networks can delay updates. Polling may consume compute. The system sends no external messages. A repeated nightly failure with unchanged inputs, control and failure step still runs two control and two latest checkouts, then links the incident and skips a duplicate search.
 
-## Another authorized WooCommerce installation
+## Connected shops
 
-A website URL alone permits only the public page check. A manual export can reproduce a limited scenario. This requires a trusted administrator, reviewed packages and a private environment. All people with board access can see its cases. Use an independent deployment for unrelated owners.
+Any visitor to the board can connect a WooCommerce shop. Nobody reviews the files first. The lab is the safeguard: it has no keys, connectors or outside network, every attempt starts from checkpoint v1, and the lab returns to v1 after the last attempt. Set `WHODUNIT_CONNECT=off` on the agent to stop new connections. Connected shops keep working.
 
-1. On an authorized staging site, download the exporter from the private board and install the ZIP through WordPress. Go to **Tools → Whodunit**, review the disclosed data, tick the authorization checkbox and download the JSON. The action checks both `manage_options` and `manage_woocommerce`, a POST and [WordPress request intent](https://developer.wordpress.org/reference/functions/check_admin_referer/).
-2. Preview the file locally in the board's connection dialog before sharing. The preview reads the selected file in the browser. It includes the HTTPS home URL, site name, currency, software inventory, up to 20 visible in-stock virtual simple products and 10 general coupon rules. The exporter omits order and user tables, credentials, plugin settings, actual coupon codes and SQL. Treat catalog, origin and discount details as private. The replay creates new coupon codes.
-3. Supply authorized, independently reviewed archives matching the export under `plugins/<slug>.<version>.zip` and `themes/<slug>.<version>.zip`. Each ZIP must contain its named directory. The import never fetches code from a site-provided URL. The operator is responsible for package provenance and confirming ownership. The JSON is unsigned. Format 2 compares installed file paths and bytes with each reviewed archive. A mismatch stops import. Legacy format 1 does not have this proof and still needs manual provenance review.
-4. Within an hour run the local preflight. Replace the example paths and origin with your own.
+**Pairing.** The board creates a random secret, stores only its hash and keeps the secret in an HTTP-only cookie. The downloaded plugin carries the same secret. It gives access to one shop's cases, so treat the ZIP and the board link in WordPress like a password. A pairing that no shop uses within a day is dropped.
 
-```sh
-python -m ops.import_store --org "$ORG" --origin https://shop.example \
-  --export /private/whodunit-scenario.json --packages /private/reviewed \
-  --complaint "Guest checkout fails"
-```
+**What arrives.** The plugin sends the active plugins and theme, versions, the shop's name, address and currency, up to 20 visible in-stock simple products and 10 general coupon rules. The agent rejects unknown fields, files that don't match their fingerprints, unsafe paths and archives over 49 MB. Each shop has its own folder under Whodunit/Stores in Box, with its own backups, checks and case memory.
 
-5. Append `--run` only for an approved transfer to Fly and Box. This requires Fly file-copy and exec access on the agent. The operator stages a private archive, verifies its SHA-256 before extraction and removes the temporary files afterward. If the connection fails check the board before retrying. Each origin has a separate Box folder under Whodunit/Scenarios. The first unmodified checkout needs two matching passes. Export again after a change and supply the new packages. Open the returned case ID on the board.
+**When it runs.** The first copy, a plugin change and a restored version each start a check. Once a day the plugin sends a copy only if something changed. A shop can send 12 copies a day, and one shop is tested at a time. Scheduled copies need WP-Cron.
 
-The host must be a root HTTPS site, with one standalone theme and versioned directory plugins. WordPress and PHP must match the checkpoint. The agent uses the catalog on the lab database with its checkout settings. This cannot reproduce every merchant configuration, activation hook, tax, extension state, shipping rule or payment service. The export cannot establish production health or authorize a repair. A paired store with a verified backup service is needed for full snapshots. A private staging WordPress installation supplied the tested admin exports. An independent merchant installation remains unverified.
+**Comparison.** The lab keeps its own WordPress and PHP and the case notes name any difference. Products and coupons are recreated on the lab's database with new codes, and physical products ship free. A theme, WordPress or PHP change is reported, and plugin experiments continue with the current theme.
+
+**Putting a version back.** The owner starts it in WordPress. The plugin downloads the earlier files, compares them with the fingerprint this site recorded when that version was active, and refuses anything else. It keeps the replaced folder in `wp-content/upgrade/whodunit` until the next restore. Database changes made by the newer version are not undone.
+
+**Disconnecting** deletes the Box folder, the cases on the agent and the secret.
 
 ## Live checks
 

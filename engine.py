@@ -26,6 +26,10 @@ zipfile.ZipFile(p).extractall(p.parent/'trial')
 """
 
 
+class TooLarge(ValueError):
+    """The shop's software does not fit the lab. The message is shown to the owner."""
+
+
 def remote(*args):
     p = subprocess.run(
         [
@@ -53,8 +57,8 @@ def remote(*args):
     return r["stdout"]
 
 
-def load(snapshot, good, swap, kind, baseline, wanted=None):
-    start = time.monotonic()
+def reset():
+    """Return the lab to its clean checkpoint. Nothing a shop sent survives this."""
     # Wake a suspended lab before requesting a destructive checkpoint restore.
     remote("/bin/true")
     for attempt in range(3):
@@ -65,17 +69,24 @@ def load(snapshot, good, swap, kind, baseline, wanted=None):
             timeout=110,
         )
         if result.returncode == 0:
-            break
-        if attempt == 2:
-            raise RuntimeError("Checkpoint restore unavailable")
-        time.sleep(5 * (attempt + 1))
+            return
+        if attempt < 2:
+            time.sleep(5 * (attempt + 1))
+    raise RuntimeError("Checkpoint restore unavailable")
+
+
+def load(snapshot, good, swap, kind, baseline, wanted=None):
+    start = time.monotonic()
+    reset()
     restored = round(time.monotonic() - start, 2)
     inventory = json.loads(
         remote(PY, "-c", (Path(__file__).parent / "lab/trees.py").read_text())
     )
     data = bundle(snapshot, good, swap, kind, baseline, inventory, wanted)
     if len(data) > 36_000_000:
-        raise ValueError("Bundle too large for the time budget")
+        raise TooLarge(
+            "The active plugins and theme are too large for the lab. No checkout ran."
+        )
     print("v1 restored", restored, "seconds, sending", len(data), "bytes", flush=True)
     for n in range(0, len(data), 57000):
         b = base64.b64encode(data[n : n + 57000]).decode()
@@ -87,9 +98,10 @@ def load(snapshot, good, swap, kind, baseline, wanted=None):
             *[b[k : k + 4000] for k in range(0, len(b), 4000)],
         )
     remote(PY, "-c", EXPAND, sha(data))
-    if remote(PY, RUN + "/load.py").strip() != "ready":
+    ready, *versions = remote(PY, RUN + "/load.py").split()
+    if ready != "ready" or len(versions) != 2:
         raise RuntimeError("Lab did not acknowledge configuration")
-    return restored
+    return restored, dict(zip(("wordpress", "php"), versions, strict=True))
 
 
 def validate_result(r, baseline):
@@ -183,9 +195,11 @@ def verify(output, baseline):
 
 def trial(snapshot, good, swap, kind, output, baseline=None, wanted=None):
     start = time.monotonic()
-    restored = load(snapshot, good, swap, kind, baseline, wanted)
+    restored, lab = load(snapshot, good, swap, kind, baseline, wanted)
     result = verify(output, baseline)
-    result.update(restore_s=restored, seconds=round(time.monotonic() - start, 2))
+    result.update(
+        lab=lab, restore_s=restored, seconds=round(time.monotonic() - start, 2)
+    )
     print(
         snapshot.name,
         swap,

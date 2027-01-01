@@ -26,7 +26,8 @@ def qualified(c):
         return False
 
 
-def health(cases):
+def health(cases, *, daily=True):
+    """A connected shop sends copies when something changes, so age alone is no alarm."""
     if not cases:
         return {"state": "No check yet"}
     latest = cases[0]
@@ -49,7 +50,7 @@ def health(cases):
         age = (
             dt.datetime.now(dt.UTC) - dt.datetime.fromisoformat(verified["started"])
         ).total_seconds() / 3600
-        if age > 24 and latest is verified:
+        if daily and age > 24 and latest is verified:
             state = "Check overdue"
     return {
         "state": state,

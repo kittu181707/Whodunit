@@ -18,8 +18,9 @@ from store.repair import qualify
 TOLD = {"coupon": True, "product": True}
 
 
-def run(play, source="owner", wanted=None):
-    case = {"source": source, "complaint": "Coupon ocean.25 fails", "runs": []}
+def run(play, wanted=None, **extra):
+    case = {"source": "owner", "complaint": "Coupon ocean.25 fails", "runs": []}
+    case |= extra
     planner = Mock(events=[])
     planner.name = "test"
     planner.read.return_value = (
@@ -182,7 +183,7 @@ class Named(unittest.TestCase):
     def test_imported_scenarios_have_renamed_coupons(self):
         play = Mock(return_value=passed(baseline()))
         self.assertIn("wanted", run(play))
-        self.assertNotIn("wanted", run(play, source="scenario"))
+        self.assertNotIn("wanted", run(play, scenario_origin="https://shop.example/"))
 
 
 if __name__ == "__main__":

@@ -47,7 +47,7 @@ class BoardAPI(unittest.TestCase):
                 execute.assert_not_called()
 
     def test_only_manual_action_requests_fresh_snapshot(self):
-        def start(text, started, fresh):
+        def start(text, started, fresh, store):
             started("fresh" if fresh else "existing")
 
         with (

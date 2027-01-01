@@ -1,149 +1,409 @@
+"""What a connected shop may send, and who may see it afterwards."""
+
 import datetime as dt
 import io
 import json
-import subprocess
+import re
 import tempfile
 import unittest
 import zipfile
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import patch
 
-from test_verified_backups import MemoryBox
+from test_verified_backups import MemoryBox, browser
 
+import casebook
+import engine
+import onboarding
+import stores
 from gateway import sha
-from onboarding import package, upload, validate
+from lab.trees import tree_digest
 from ops.assess_replay import assess
-from ops.import_store import REMOTE, prepare, transfer
-from server import extension
 from snapshots import bundle, read_pair
 
+try:
+    from fastapi.testclient import TestClient
 
-class NestedBox(MemoryBox):
+    import server
+
+    READY = True
+except (ImportError, RuntimeError):
+    READY = False
+
+ORIGIN = "https://shop.example/"
+
+
+def scenario(files, **changes):
+    proof = {}
+    for path, data in files.items():
+        _, section, slug, inner = path.split("/", 3)
+        proof.setdefault(f"{section}/{slug}", []).append((inner, data))
+    return {
+        "format": 3,
+        "timestamp": dt.datetime.now(dt.UTC).isoformat(),
+        "origin": ORIGIN,
+        "name": "Arbitrary shop",
+        "currency": "EUR",
+        "theme": {"plain": "2"},
+        "plugins": {"checkout": "1"},
+        "active": ["checkout/main.php"],
+        "wordpress": "6.8",
+        "php": "8.1.2",
+        "products": [{"name": "Manual", "price": "3.50", "virtual": False}],
+        "offers": [],
+        "software": {k: tree_digest(sorted(v)) for k, v in proof.items()},
+    } | changes
+
+
+def files(version="1", body=b"first"):
+    return {
+        "wp-content/plugins/checkout/main.php": body + version.encode(),
+        "wp-content/themes/plain/style.css": b"body{}",
+    }
+
+
+def packed(members):
+    output = io.BytesIO()
+    with zipfile.ZipFile(output, "w") as z:
+        for name, data in members.items():
+            z.writestr(name, data)
+    return output.getvalue()
+
+
+def copy(members=None, reason="connected", complaint="", **changes):
+    members = members or files()
+    return packed(
+        {
+            "request.json": json.dumps({"reason": reason, "complaint": complaint}),
+            "scenario.json": json.dumps(scenario(members, **changes)),
+            **members,
+        }
+    )
+
+
+class ShopBox(MemoryBox):
+    """One Box account shared by every connected shop."""
+
+    shared = None
+
+    def __init__(self, key):
+        self.key = key
+        self.rows, self.files = ShopBox.shared.rows, ShopBox.shared.files
+
     def folder(self, *parts):
-        if len(parts) == 1:
-            return parts[0]
-        parent = self.folder(*parts[:-1])
-        existing = self.rows.get(parent, {}).get(parts[-1])
-        return existing["id"] if existing else self.put(parent, parts[-1])
+        parent = f"Stores/{self.key}"
+        for part in parts:
+            row = self.rows.get(parent, {}).get(part)
+            parent = row["id"] if row else self.put(parent, part)
+        return parent
+
+    def clear(self):
+        self.rows.pop(f"Stores/{self.key}", None)
 
 
-class Onboarding(unittest.TestCase):
-    def setUp(self):
-        temp = tempfile.TemporaryDirectory()
-        self.addCleanup(temp.cleanup)
-        self.root = Path(temp.name)
-        self.origin = "https://shop.example"
-        self.scenario = {
-            "format": 1,
-            "timestamp": dt.datetime.now(dt.UTC).isoformat(),
-            "origin": self.origin,
-            "name": "Arbitrary shop",
-            "currency": "EUR",
-            "theme": {"test": "2"},
-            "plugins": {"checkout": "1"},
-            "active": ["checkout/main.php"],
-            "wordpress": "7",
-            "php": "8",
-            "products": [{"name": "Manual", "price": "3.50"}],
-            "offers": [],
-        }
-        for section, slug, version, entry in [
-            ("plugins", "checkout", "1", "main.php"),
-            ("themes", "test", "2", "style.css"),
-        ]:
-            folder = self.root / section
-            folder.mkdir()
-            with zipfile.ZipFile(folder / f"{slug}.{version}.zip", "w") as z:
-                z.writestr(slug + "/" + entry, "sample")
-
-    def test_installed_software_must_match_reviewed_archives(self):
-        from lab.trees import tree_digest
-
-        s = self.scenario | {
-            "format": 2,
-            "software": {
-                "plugins/checkout": tree_digest([("main.php", b"sample")]),
-                "themes/test": tree_digest([("style.css", b"sample")]),
-            },
-        }
-        self.assertEqual(validate(s, self.origin), self.origin)
-        self.assertTrue(package(s, self.root))
-        with zipfile.ZipFile(self.root / "plugins/checkout.1.zip", "w") as z:
-            z.writestr("checkout/main.php", "different")
-        with self.assertRaisesRegex(ValueError, "does not match"):
-            package(s, self.root)
-        s["software"].pop("plugins/checkout")
-        with self.assertRaisesRegex(ValueError, "fingerprints"):
-            validate(s, self.origin)
-
-    def test_operator_preflight_rejects_secrets(self):
-        path = self.root / "export.json"
-        path.write_text(json.dumps(self.scenario))
-        with self.assertRaisesRegex(ValueError, "private information"):
-            prepare(
-                path, self.origin, self.root, "Checkout failed with password sample"
-            )
-        self.assertTrue(prepare(path, self.origin, self.root, "Guest checkout failed"))
-
-    @patch("ops.import_store.subprocess.run")
-    def test_full_upload_checked_before_extract(self, run):
-        payload = b"reviewed contents"
-        transfer(SimpleNamespace(org="test", fly="flyctl"), payload)
-        start, upload, launch, cleanup = [c.args[0] for c in run.call_args_list]
-        self.assertIn("umask 077", start[-3])
-        self.assertEqual(upload[2:4], ["file", "push"])
-        self.assertEqual(upload[-1], start[-1] + "/bundle.tgz")
-        self.assertEqual(launch[-1], sha(payload))
-        self.assertLess(REMOTE.index("sha256sum"), REMOTE.index("tar -xzf"))
-        self.assertEqual(cleanup[-1], start[-1])
-        self.assertIn("rmdir", cleanup[-3])
-
-    @patch("ops.import_store.subprocess.run")
-    def test_failed_upload_does_not_investigate(self, run):
-        run.side_effect = [None, subprocess.TimeoutExpired("flyctl", 240), None]
-        with self.assertRaises(subprocess.TimeoutExpired):
-            transfer(SimpleNamespace(org="test", fly="flyctl"), b"partial")
-        self.assertEqual(run.call_count, 3)
-        self.assertNotIn(
-            REMOTE, [s for call in run.call_args_list for s in call.args[0]]
-        )
-        self.assertIn("rmdir", run.call_args.args[0][-3])
-
-    def test_private_import_without_sql(self):
-        self.assertEqual(validate(self.scenario, self.origin), self.origin)
-        box = NestedBox()
-        receipt = upload(box, self.scenario, package(self.scenario, self.root))
-        good, current = read_pair(box, receipt)
+class Intake(unittest.TestCase):
+    def test_private_copy_has_no_database(self):
+        ShopBox.shared = MemoryBox()
+        box = ShopBox("a")
+        content = packed(files())
+        s = scenario(files())
+        self.assertEqual(onboarding.validate(s), ORIGIN)
+        onboarding.validate_content(s, content)
+        good, current = read_pair(box, onboarding.upload(box, s, content))
         self.assertIsNone(good)
         self.assertIsNone(current.db)
         with zipfile.ZipFile(io.BytesIO(bundle(current, current, [], "checkout"))) as z:
             self.assertNotIn("db.sql", z.namelist())
-            self.assertEqual(json.loads(z.read("scenario.json")), self.scenario)
+            self.assertEqual(json.loads(z.read("scenario.json")), s)
 
-    def test_unknown_fields_and_stale_export_rejected(self):
+    def test_unknown_or_personal_fields_are_rejected(self):
         for change in [
             {"orders": []},
-            {"timestamp": "2020-01-01T00:00:00Z"},
-            {"origin": "https://other.example"},
+            {"format": 2},
+            {"timestamp": "2020-01-01T00:00:00+00:00"},
+            {"origin": "javascript:alert(1)/"},
+            {"origin": 'https://shop.example/"onclick='},
             {"active": ["../other"]},
-            {"products": [{"name": "test", "price": "3", "email": "a@b.com"}]},
+            {"name": "<b>Shop</b>"},
+            {"products": [{"name": "x", "price": "3", "virtual": True, "email": "a"}]},
+            {"products": [{"name": "a@b.example", "price": "3", "virtual": True}]},
         ]:
-            with self.assertRaises(ValueError):
-                validate(self.scenario | change, self.origin)
+            with self.subTest(change), self.assertRaises(ValueError):
+                onboarding.validate(scenario(files()) | change)
 
-    def test_illegal_member_and_missing_package(self):
-        with zipfile.ZipFile(self.root / "plugins/checkout.1.zip", "a") as z:
-            z.writestr("checkout/../wrong", "no")
+    def test_files_must_match_their_fingerprints(self):
+        with self.assertRaisesRegex(ValueError, "changed while"):
+            onboarding.validate_content(
+                scenario(files()), packed(files(body=b"different"))
+            )
+        unsafe = files() | {"wp-content/plugins/checkout/../../../x.php": b"x"}
         with self.assertRaises(ValueError):
-            package(self.scenario, self.root)
-        with self.assertRaises(FileNotFoundError):
-            package(self.scenario | {"plugins": {"checkout": "9"}}, self.root)
+            onboarding.validate_content(scenario(files()), packed(unsafe))
 
-    def test_installable_exporter(self):
-        with zipfile.ZipFile(io.BytesIO(extension().body)) as z:
-            self.assertEqual(z.namelist(), ["whodunit/whodunit.php"])
-            self.assertIn(b"check_admin_referer", z.read(z.namelist()[0]))
+    def test_plugin_template_can_be_paired(self):
+        code = (
+            Path(__file__).parents[1] / "wordpress/whodunit/whodunit.php"
+        ).read_text()
+        self.assertEqual(code.count("const WHODUNIT_LINK = '';"), 1)
+        self.assertEqual(code.count("check_admin_referer"), 1)
+
+
+@unittest.skipUnless(
+    READY, "Install requirements.txt and httpx to test shop connections"
+)
+class Connected(unittest.TestCase):
+    """The real endpoints, casebook and investigation. Only Box and the browser are replaced."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name)
+        self.home = root / "cases"
+        self.home.mkdir()
+        self.broken = set()
+        self.resets = 0
+        ShopBox.shared = MemoryBox()
+
+        def trial(snapshot, good, swap, kind, output, baseline, wanted):
+            output.mkdir(parents=True)
+            (output / "checkout.webm").write_bytes(b"video")
+            plugin = dict(snapshot.m["plugins"])
+            for slug in swap:
+                plugin[slug] = good.m["plugins"].get(slug)
+            result = browser() | {"lab": {"wordpress": "7.2", "php": "8.5.1"}}
+            if plugin.get("checkout") in self.broken:
+                result |= {"outcome": "fail", "step": "Place order"}
+                result["steps"] = result["steps"][:-1]
+                result.pop("total")
+            return result
+
+        def reset():
+            self.resets += 1
+
+        clock = iter(
+            dt.datetime.now(dt.UTC) + dt.timedelta(seconds=n) for n in range(10_000)
+        )
+
+        class Inline:
+            def __init__(self, target, daemon):
+                self.start = target
+
+        for target, name, value in [
+            (stores, "ROOT", root / "stores"),
+            (stores, "HOME", self.home),
+            (casebook, "HOME", self.home),
+            (server, "HOME", self.home),
+            (server, "DATA", self.home),
+            (server, "READONLY", False),
+            (casebook, "stamp", lambda: next(clock)),
+            (casebook, "trial", trial),
+            (casebook, "reset", reset),
+            (onboarding, "Workspace", ShopBox),
+            (server.threading, "Thread", Inline),
+        ]:
+            p = patch.object(target, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+        p = patch("planner.connections", return_value=[])
+        p.start()
+        self.addCleanup(p.stop)
+
+    def browser(self):
+        return TestClient(
+            server.app,
+            base_url="https://board.test",
+            headers={"origin": "https://board.test", "x-whodunit": "board"},
+        )
+
+    def connect(self):
+        page = self.browser()
+        self.assertEqual(page.post("/api/store").status_code, 201)
+        with zipfile.ZipFile(
+            io.BytesIO(page.get("/wordpress/whodunit.zip").content)
+        ) as z:
+            code = z.read("whodunit/whodunit.php").decode()
+        token = re.search(r"https://board\.test/#connect=(wd_\w+_[\w-]+)';", code)[1]
+        return page, token
+
+    def send(self, token, raw, part=None, upload="a" * 32, digest=None):
+        pieces = [raw[i : i + stores.PART] for i in range(0, len(raw), stores.PART)]
+        shop = TestClient(server.app, base_url="https://board.test")
+        for n, data in enumerate(pieces, 1):
+            reply = shop.post(
+                "/api/store/copy",
+                content=data,
+                headers={
+                    "x-whodunit-store": token,
+                    "x-whodunit-upload": upload,
+                    "x-whodunit-part": part or f"{n}/{len(pieces)}",
+                    "x-whodunit-sha256": digest or sha(raw),
+                },
+            )
+        return reply
+
+    def mine(self, page):
+        return page.get("/api/board?mine=1").json()
+
+    def test_connect_watch_find_and_offer_the_earlier_version(self):
+        page, token = self.connect()
+        self.assertEqual(self.mine(page)["store"]["state"], "waiting")
+        self.assertEqual(self.send(token, copy()).json(), {"state": "queued"})
+        board = self.mine(page)
+        self.assertEqual(board["store"]["state"], "ready")
+        self.assertEqual(board["store"]["health"], "Checkout passed")
+        self.assertIn(
+            "WordPress 6.8 and PHP 8.1.2", " ".join(board["cases"][0]["events"])
+        )
+
+        self.broken = {"2"}
+        raw = copy(files("2"), "update", plugins={"checkout": "2"})
+        self.assertEqual(self.send(token, raw).status_code, 200)
+        store = self.mine(page)["store"]
+        self.assertEqual(store["health"], "Checkout failed")
+        self.assertEqual(
+            (store["fix"]["slug"], store["fix"]["from"], store["fix"]["to"]),
+            ("checkout", "2", "1"),
+        )
+        self.assertEqual(self.resets, 2)
+        earlier = TestClient(server.app, base_url="https://board.test").get(
+            "/api/store/plugin/" + store["fix"]["case"],
+            headers={"x-whodunit-store": token},
+        )
+        with zipfile.ZipFile(io.BytesIO(earlier.content)) as z:
+            self.assertEqual(z.read("checkout/main.php"), b"first1")
+            self.assertEqual(z.namelist(), ["checkout/main.php"])
+
+    def test_unchanged_shop_is_checked_twice_not_four_times(self):
+        page, token = self.connect()
+        self.send(token, copy())
+        self.send(token, copy(reason="manual"))
+        self.assertEqual(len(self.mine(page)["cases"][0]["runs"]), 2)
+
+    def test_theme_change_does_not_block_a_plugin_verdict(self):
+        page, token = self.connect()
+        self.send(token, copy())
+        self.broken = {"2"}
+        members = files("2") | {"wp-content/themes/plain/style.css": b"new"}
+        self.send(
+            token,
+            copy(members, "update", plugins={"checkout": "2"}, theme={"plain": "3"}),
+        )
+        case = self.mine(page)["cases"][0]
+        self.assertEqual(case["verdict"], "solved")
+        self.assertIn("theme", " ".join(case["events"]))
+
+    def test_theme_change_alone_sets_a_new_reference(self):
+        page, token = self.connect()
+        self.send(token, copy())
+        members = files() | {"wp-content/themes/plain/style.css": b"new"}
+        self.send(token, copy(members, "daily", theme={"plain": "3"}))
+        case = self.mine(page)["cases"][0]
+        self.assertEqual(case["verdict"], "healthy")
+        self.assertIn("new verified reference", case["detail"])
+
+    def test_cases_are_invisible_to_everyone_else(self):
+        page, token = self.connect()
+        self.send(token, copy())
+        case = self.mine(page)["cases"][0]["id"]
+        other, _ = self.connect()
+        for visitor in (self.browser(), other):
+            for query in ("", "?mine=1", "?include=" + case, "?mine=1&include=" + case):
+                text = visitor.get("/api/board" + query).text
+                self.assertNotIn(case, text)
+                self.assertNotIn("shop.example", text)
+            for path in (
+                f"/evidence/{case}/1/checkout.webm",
+                "/api/discussion/" + case,
+            ):
+                self.assertEqual(visitor.get(path).status_code, 404)
+            asked = visitor.post("/api/discussion/" + case, json={"text": "Why?"})
+            self.assertEqual(asked.status_code, 404)
+        self.assertEqual(
+            page.get(f"/evidence/{case}/1/checkout.webm").content, b"video"
+        )
+        self.assertEqual(
+            page.post("/api/discussion/" + case, json={"text": "Why?"}).status_code, 200
+        )
+        self.assertNotIn(token, self.mine(page) and page.get("/api/board?mine=1").text)
+
+    def test_one_shop_cannot_use_another_shops_key_or_fix(self):
+        page, token = self.connect()
+        self.send(token, copy())
+        self.broken = {"2"}
+        self.send(token, copy(files("2"), "update", plugins={"checkout": "2"}))
+        fix = self.mine(page)["store"]["fix"]
+        _, other = self.connect()
+        shop = TestClient(server.app, base_url="https://board.test")
+        for key, code in ((other, 404), (token[:-1] + "!", 401), ("", 401)):
+            reply = shop.get(
+                "/api/store/plugin/" + fix["case"], headers={"x-whodunit-store": key}
+            )
+            self.assertEqual(reply.status_code, code)
+        wrong = self.send(token, copy(origin="https://another.example/"))
+        self.assertEqual(wrong.status_code, 422)
+        self.assertIn("another shop", wrong.json()["detail"])
+
+    def test_damaged_and_hostile_uploads_start_nothing(self):
+        page, token = self.connect()
+        good = copy()
+        for reply in [
+            self.send(token, good, digest="0" * 64),
+            self.send(token, good, part="2/2"),
+            self.send(token, good, part="x"),
+            self.send(token, good, upload="../../etc"),
+            self.send(token, b"not a zip"),
+            self.send(token, packed({"request.json": "[]", "scenario.json": "[]"})),
+            self.send(token, copy(reason="anything")),
+            self.send(token, copy(complaint="Write to jo@example.com")),
+            self.send(token, copy(complaint="My blog is missing")),
+        ]:
+            self.assertEqual(reply.status_code, 422, reply.text)
+        self.assertEqual(self.mine(page)["cases"], [])
+
+    def test_daily_limit(self):
+        _, token = self.connect()
+        with patch.object(stores, "COPIES_PER_DAY", 1):
+            self.assertEqual(self.send(token, copy()).status_code, 200)
+            again = self.send(token, copy(reason="manual"))
+        self.assertEqual(again.status_code, 422)
+        self.assertIn("tomorrow", again.json()["detail"])
+
+    def test_disconnect_deletes_copies_cases_and_key(self):
+        page, token = self.connect()
+        self.send(token, copy())
+        self.assertTrue(ShopBox.shared.rows)
+        self.assertEqual(page.post("/api/store/disconnect").status_code, 200)
+        self.assertEqual(list(self.home.glob("*/report.json")), [])
+        self.assertFalse([k for k in ShopBox.shared.rows if k.startswith("Stores/")])
+        self.assertEqual(self.send(token, copy()).status_code, 401)
+
+    def test_other_websites_cannot_act_for_the_owner(self):
+        page, _ = self.connect()
+        for path in ("/api/store", "/api/store/open", "/api/store/disconnect"):
+            reply = page.post(
+                path, json={"token": "x"}, headers={"origin": "https://evil.test"}
+            )
+            self.assertEqual(reply.status_code, 403)
+
+    def test_link_opens_the_private_view_in_another_browser(self):
+        page, token = self.connect()
+        self.send(token, copy())
+        second = self.browser()
+        self.assertEqual(
+            second.post("/api/store/open", json={"token": token}).status_code, 200
+        )
+        self.assertEqual(self.mine(second)["cases"], self.mine(page)["cases"])
+        cookie = second.post("/api/store/open", json={"token": token}).headers[
+            "set-cookie"
+        ]
+        for flag in ("HttpOnly", "Secure", "SameSite=strict"):
+            self.assertIn(flag, cookie)
+
+    def test_connected_cases_do_not_disturb_the_demo_patrol(self):
+        _, token = self.connect()
+        self.send(token, copy())
+        case = {"id": "20991231T000000Z-abcd", "state_key": "k", "source": "nightly"}
+        self.assertIsNone(casebook.previous_incident(self.home, case))
 
 
 class IndependentIncident(unittest.TestCase):
@@ -158,3 +418,16 @@ class IndependentIncident(unittest.TestCase):
         self.assertEqual(len(case["runs"]), 8)
         with self.assertRaises(ValueError):
             assess(data[:-1])
+
+
+class LabReset(unittest.TestCase):
+    def test_reset_retries_then_reports(self):
+        failed = type("Result", (), {"returncode": 1})
+        with (
+            patch.object(engine, "remote"),
+            patch.object(engine.time, "sleep"),
+            patch.object(engine.subprocess, "run", return_value=failed) as run,
+            self.assertRaises(RuntimeError),
+        ):
+            engine.reset()
+        self.assertEqual(run.call_count, 3)

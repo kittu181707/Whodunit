@@ -44,6 +44,10 @@
     </header>
     <button id="overlay" hidden aria-label="Close navigation"></button>
     <nav id="sidebar" aria-label="Workspace">
+      <div id="shops" role="group" aria-label="Shop" hidden>
+        <button data-mine="1">My shop</button
+        ><button data-mine="">Demo shop</button>
+      </div>
       <button id="home">
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path
@@ -78,7 +82,7 @@
             <path
               d="M15 7l4-4m-1 7 4-4M8 10l5-5 7 7-5 5q-4 4-8 0t1-7ZM6 18l-4 4"
             /></svg
-          >Store connection
+          ><span id="settings-label">Connect my store</span>
         </button>
       </div>
     </nav>
@@ -149,43 +153,12 @@
       <button class="x" aria-label="Close">×</button>
       <h2>Store connection</h2>
       <p id="connected"></p>
-      <dl class="access">
-        <dt>Public URL</dt>
-        <dd>One availability check. No admin access.</dd>
-        <dt>Imported scenario</dt>
-        <dd>
-          Limited catalog and general offers. No orders, live plugin settings or
-          repairs.
-        </dd>
-        <dt>Paired demo</dt>
-        <dd>Backups and checkout tests on isolated copies.</dd>
-        <dt>Owner repair</dt>
-        <dd>
-          One validated migration-free update on the idle demo, after review and
-          explicit approval.
-        </dd>
-      </dl>
-      <details class="export">
-        <summary>Test an authorized staging store</summary>
-        <ol>
-          <li>
-            <a href="/wordpress/whodunit.zip">Download the exporter</a> and
-            install it in your staging site’s WordPress admin.
-          </li>
-          <li>
-            Open Tools → Whodunit. Review the fields and authorize the export.
-          </li>
-          <li>
-            Preview your file here. Share the reviewed export and matching
-            software packages privately with your operator within an hour.
-          </li>
-        </ol>
-        <label for="preview">Preview export on this device</label>
-        <input id="preview" type="file" accept=".json,application/json" />
-        <p id="preview-status" role="status">
-          The preview stays on your device. No upload or checkout will run.
-        </p>
-      </details>
+      <div id="pair"></div>
+      <p role="alert" id="pair-error" hidden></p>
+      <p id="shared">
+        The demo shop is public. A connected shop is private: only this browser
+        and that shop’s WordPress admin can open its cases.
+      </p>
     </dialog>
     <dialog id="tools">
       <button class="x" aria-label="Close">×</button>
@@ -236,7 +209,7 @@
           ><button type="button">Nobody can place an order</button>
         </div>
         <p>
-          Whodunit takes a fresh backup and rebuilds your shop in a private lab.
+          <span id="fresh"></span>
           Up to <span id="limit">12</span> test checkouts. Your live store stays
           untouched.
         </p>

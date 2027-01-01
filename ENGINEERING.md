@@ -8,10 +8,11 @@ Earlier one-off test scripts and raw logs were removed from the current tree. Th
 
 | Area | State |
 | --- | --- |
-| Investigation, Box evidence, nightly patrol, board | Ran live on three private Fly Sprites |
+| Investigation, Box evidence, nightly patrol, board | Ran live on three Fly Sprites |
 | A published conflict between two real plugins | Found live by the agent |
 | Owner-approved repair of the demo store | Done live, with a fresh check afterwards |
 | Current release, 31 December | Deployed. Guest checkout with a requested product and coupon passed in the lab. No full fault investigation has been recorded on this release yet |
+| Self-service shop connection, 1 January | Full cycle passed locally on real WordPress 7.2 and WooCommerce 11.4.1 and 10.9.1, with real browser checkouts. Box and the Fly restore command were replaced by local stand-ins. Not yet run on Fly |
 | Real merchants, real payments, busy stores | Not tested |
 
 ## Live results
@@ -61,7 +62,8 @@ PYTHONPATH=. python ops/compare_search.py --budget 36
 - **The browser decides.** The model reads the complaint and ranks suspects. It can't run commands, set the verdict or approve a repair.
 - **One cart per case.** Every checkout uses the same product, coupon and expected totals. If the owner named a product or coupon, the tested cart must match it.
 - **The lab knows nothing.** It holds no keys, has no connectors and can't reach the internet. A checkpoint restore removes everything between trials.
-- **Repairs stay separate.** Only the owner can approve one, on the demo store, for a single version change with no known database migration.
+- **Repairs stay separate.** Only the owner can approve one. The demo store allows a single version change with no known database migration. A connected shop restores its own earlier files, which must match the fingerprint the site recorded while that version was active.
+- **A shop sends code, not data.** The copy has no orders, customers or settings. That protects the owner and limits the test.
 
 ## Reproduce
 
@@ -77,9 +79,10 @@ To stage the demo fault on the disposable store, copy `demo/` to `~/whodunit/sho
 
 ## Limits
 
-- One paired demo store. No independent merchant installation has been tested.
+- No independent merchant has connected a shop yet.
+- Faults that depend on a connected shop's plugin settings are not reproduced.
 - Guest checkout with cash on delivery, one item and at most one coupon, in the English block checkout.
 - Theme, WordPress, PHP and settings changes are reported but not diagnosed.
 - A fault that appears only sometimes can escape two matching runs.
 - A checkout that works in the lab is evidence, not a guarantee for a live shop.
-- SQL and PHP from the backup run inside the lab, so it isn't suited to actively hostile code.
+- SQL and PHP from the backup run inside the lab, so it isn't suited to actively hostile code. Connected shops are not reviewed first. The sealed network and the checkpoint restore limit the damage to a wasted or misleading run.

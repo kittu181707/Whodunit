@@ -24,10 +24,9 @@ def wp(*args):
 
 def main():
     cfg = json.loads((HERE / "config.json").read_text())
-    if (
-        wp("core", "version") != cfg["wordpress"]
-        or run("php", "-r", "echo PHP_VERSION;") != cfg["php"]
-    ):
+    runtime = wp("core", "version"), run("php", "-r", "echo PHP_VERSION;")
+    # A connected shop may run other versions. The agent reports the difference.
+    if not cfg.get("scenario") and runtime != (cfg["wordpress"], cfg["php"]):
         raise ValueError("Runtime version mismatch")
     run("mariadb-admin", "--silent", "ping")
     for rel, expected in cfg["reuse"].items():
@@ -111,7 +110,7 @@ def main():
     if cfg.get("scenario"):
         run("wp", "eval-file", str(HERE / "scenario.php"))
     (HERE / "started").touch()
-    print("ready")
+    print("ready", *runtime)
 
 
 if __name__ == "__main__":

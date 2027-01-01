@@ -1,19 +1,35 @@
-"""Consent-based WooCommerce scenario intake. No remote code or credential collection."""
+"""Check a shop's own copy before it reaches Box or the lab. No customer data is accepted."""
 
 import datetime as dt
 import io
 import json
 import re
-import stat
+import secrets
 import zipfile
 from decimal import Decimal
 
-from gateway import LIMIT, Box, sha
+from gateway import Box, sha
 from lab.trees import tree_digest
-from sitecheck import target
-from snapshots import unpack
+from snapshots import download, unpack
 
 SLUG = r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,95}"
+# Shown to the owner and never fetched, so a local or staging address is fine.
+ORIGIN = r"https?://[a-z0-9.-]{1,253}(:\d{1,5})?(/[a-zA-Z0-9._~-]+)*/"
+FIELDS = {
+    "format",
+    "origin",
+    "timestamp",
+    "name",
+    "products",
+    "offers",
+    "plugins",
+    "theme",
+    "active",
+    "wordpress",
+    "php",
+    "currency",
+    "software",
+}
 
 
 def check(condition, message):
@@ -21,37 +37,21 @@ def check(condition, message):
         raise ValueError(message)
 
 
-def validate(s, origin, now=None):
-    fields = {
-        "format",
-        "origin",
-        "timestamp",
-        "name",
-        "products",
-        "offers",
-        "plugins",
-        "theme",
-        "active",
-        "wordpress",
-        "php",
-        "currency",
-    }
-    if isinstance(s, dict) and s.get("format") == 2:
-        fields.add("software")
+def validate(s, now=None):
     check(
-        isinstance(s, dict)
-        and set(s) == fields
-        and type(s["format"]) is int
-        and s["format"] in (1, 2),
-        "Expected a Whodunit checkout export.",
+        isinstance(s, dict) and set(s) == FIELDS and s["format"] == 3,
+        "Update the Whodunit plugin and send the copy again.",
     )
     check(
-        target(origin) == target(s["origin"]) and target(origin)[1] == "/",
-        "Export does not match the store homepage.",
+        isinstance(s["origin"], str) and re.fullmatch(ORIGIN, s["origin"]),
+        "The shop address is not supported.",
     )
     stamp = dt.datetime.fromisoformat(s["timestamp"])
     age = ((now or dt.datetime.now(dt.UTC)) - stamp).total_seconds()
-    check(-60 <= age <= 3600, "Download a fresh export (within one hour).")
+    check(
+        -60 <= age <= 3600,
+        "The copy is out of date. Check the clock on your server and send it again.",
+    )
     check(
         isinstance(s["name"], str)
         and 0 < len(s["name"]) <= 180
@@ -66,19 +66,17 @@ def validate(s, origin, now=None):
         and 1 <= len(s["plugins"]) <= 64,
         "Check software inventory",
     )
-    if s["format"] == 2:
-        proof = s["software"]
-        check(
-            isinstance(proof, dict)
-            and set(proof)
-            == {"plugins/" + k for k in s["plugins"]}
-            | {"themes/" + k for k in s["theme"]}
-            and all(
-                isinstance(v, str) and re.fullmatch("[0-9a-f]{64}", v)
-                for v in proof.values()
-            ),
-            "Missing installed software fingerprints",
-        )
+    proof = s["software"]
+    check(
+        isinstance(proof, dict)
+        and set(proof)
+        == {"plugins/" + k for k in s["plugins"]} | {"themes/" + k for k in s["theme"]}
+        and all(
+            isinstance(v, str) and re.fullmatch("[0-9a-f]{64}", v)
+            for v in proof.values()
+        ),
+        "Missing installed software fingerprints",
+    )
     for item in [
         s["wordpress"],
         s["php"],
@@ -111,7 +109,8 @@ def validate(s, origin, now=None):
     )
     for item in s["products"]:
         check(
-            set(item) == {"name", "price"}
+            set(item) == {"name", "price", "virtual"}
+            and type(item["virtual"]) is bool
             and isinstance(item["name"], str)
             and 0 < len(item["name"]) <= 256
             and not re.search(r"[@<>\x00-\x1f]", item["name"])
@@ -126,65 +125,24 @@ def validate(s, origin, now=None):
             and Decimal(item["amount"]) > 0,
             "Invalid offer",
         )
-    return "https://" + target(origin)[0]
-
-
-def package(s, packages):
-    """Only explicitly reviewed, local packages. No network lookup by a remote slug."""
-    output = io.BytesIO()
-    total = 0
-    with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as out:
-        for section in ("plugins", "themes"):
-            for slug, version in s[
-                "plugins" if section == "plugins" else "theme"
-            ].items():
-                check(
-                    re.fullmatch(SLUG, slug) and re.fullmatch(SLUG, version),
-                    "Invalid package",
-                )
-                source = packages / section / f"{slug}.{version}.zip"
-                check(
-                    not source.is_symlink()
-                    and source.resolve().is_relative_to(packages.resolve()),
-                    "Package outside reviewed directory",
-                )
-                with zipfile.ZipFile(source) as z:
-                    for entry in z.infolist():
-                        if entry.is_dir():
-                            continue
-                        total += entry.file_size
-                        check(
-                            total <= 250_000_000
-                            and entry.filename.startswith(slug + "/")
-                            and not stat.S_ISLNK(entry.external_attr >> 16),
-                            "Unsupported package",
-                        )
-                        out.writestr(
-                            "wp-content/" + section + "/" + entry.filename,
-                            z.read(entry),
-                        )
-    data = output.getvalue()
-    check(len(data) <= LIMIT, "Content exceeds direct Box upload size")
-    validate_content(s, data)
-    return data
+    return s["origin"]
 
 
 def validate_content(s, content):
     members = unpack(content)
-    if s.get("format") == 2:
-        for name, expected in s["software"].items():
-            prefix = "wp-content/" + name + "/"
-            measured = tree_digest(
-                sorted(
-                    (k[len(prefix) :], v)
-                    for k, v in members.items()
-                    if k.startswith(prefix)
-                )
+    for name, expected in s["software"].items():
+        prefix = "wp-content/" + name + "/"
+        measured = tree_digest(
+            sorted(
+                (k[len(prefix) :], v)
+                for k, v in members.items()
+                if k.startswith(prefix)
             )
-            check(
-                measured == expected,
-                "Reviewed archive does not match the installed files for " + name,
-            )
+        )
+        check(
+            measured == expected,
+            "The files changed while they were copied. Send it again: " + name,
+        )
     roots = {k.split("/")[1] + "/" + k.split("/")[2] for k in members}
     check(
         roots
@@ -202,23 +160,28 @@ def validate_content(s, content):
 
 
 class Workspace(Box):
-    def __init__(self, origin):
+    """A connected shop's own folder. Shops never share backups, checks or memory."""
+
+    def __init__(self, key):
         super().__init__()
-        self.namespace = sha(origin.encode())
+        self.key = key
 
     def folder(self, *names):
-        return super().folder("Scenarios", self.namespace, *names)
+        return super().folder("Stores", self.key, *names)
+
+    def clear(self):
+        self.remove(self.folder())
 
 
 def upload(box, s, content):
-    validate_content(s, content)
     files = {
         "scenario.json": json.dumps(s, sort_keys=True).encode(),
         "content.zip": content,
     }
     now = dt.datetime.now(dt.UTC)
-    name = now.strftime("%Y%m%dT%H%M%SZ-scenario")
-    folder = box.folder("Backups", name)
+    folder = box.folder(
+        "Backups", now.strftime("%Y%m%dT%H%M%SZ-") + secrets.token_hex(2)
+    )
     check(not any(box.items(folder)), "Duplicate upload")
     manifest = {k: s[k] for k in ("wordpress", "php", "theme", "plugins", "origin")}
     manifest.update(
@@ -233,3 +196,18 @@ def upload(box, s, content):
     raw = json.dumps(manifest, sort_keys=True).encode()
     box.put(folder, "manifest.json", raw)
     return {"folder": folder, "manifest_sha256": sha(raw)}
+
+
+def earlier_plugin(box, case, slug):
+    """One plugin's files from the copy that passed, checked against its manifest."""
+    row = {"id": case["backups"][0], "name": case["good"]}
+    items = {i["name"]: i for i in box.items(row["id"]) if i["type"] == "file"}
+    raw = box.get(items["manifest.json"]["id"], 128_000)
+    members = download(box, row, items, raw).members
+    prefix = f"wp-content/plugins/{slug}/"
+    output = io.BytesIO()
+    with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, data in members.items():
+            if name.startswith(prefix):
+                z.writestr(name.removeprefix("wp-content/plugins/"), data)
+    return output.getvalue()

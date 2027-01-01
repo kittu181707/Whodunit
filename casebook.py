@@ -5,16 +5,17 @@ import datetime as dt
 import json
 import os
 import secrets
+import subprocess
 import time
 from contextlib import contextmanager
 
 from capture import capture
 from detective import MAX_ATTEMPTS, investigate
-from engine import HOME, trial
+from engine import HOME, TooLarge, reset, trial
 from gateway import Box, sha
 from planner import Planner
 from scope import preflight
-from snapshots import checkout_record, read_pair
+from snapshots import checkout_record, diff, read_pair, unsupported_changes
 
 
 def stamp():
@@ -138,6 +139,8 @@ def previous_incident(root, case):
         if path.parent.name >= case["id"]:
             continue
         prior = json.loads(path.read_text(encoding="utf-8"))
+        if prior.get("workspace"):
+            continue
         if (
             prior.get("stage") != "Complete"
             or prior.get("state_key") != case["state_key"]
@@ -187,7 +190,7 @@ def group_alert(case, root):
         if p.parent.name >= case["id"]:
             continue
         old = json.loads(p.read_text(encoding="utf-8"))
-        if old.get("stage") != "Complete" or not old.get("id"):
+        if old.get("stage") != "Complete" or not old.get("id") or old.get("workspace"):
             continue
         if old.get("incident") == key:
             case.update(opened=False, repeat_of=old.get("repeat_of", old["id"]))
@@ -201,17 +204,33 @@ def attempt_budget():
     return value
 
 
-def execute(text, nightly=False, started=None, *, fresh=False, scenario=None):
+def compare(case, good, current):
+    """Decide what a connected shop's latest copy can be compared with."""
+    changes = unsupported_changes(good, current)
+    if changes:
+        case["context"] = changes
+    if diff(good, current):
+        return good
+    # Without a plugin change there is nothing to undo. Test the shop as it is.
+    return None if changes else current
+
+
+def execute(
+    text,
+    nightly=False,
+    started=None,
+    *,
+    fresh=False,
+    store=None,
+    copy=None,
+    wait=2,
+):
+    """Test the paired demo shop, or a connected one from its newest copy."""
     reason = preflight(text) if not (fresh or nightly) else None
     if reason:
         raise ValueError(reason)
-    origin = None
-    if scenario:
-        from onboarding import validate
-
-        origin = validate(scenario[0], scenario[2])
     budget = attempt_budget()
-    with exclusive():
+    with exclusive(wait):
         t = stamp()
         token = t.strftime("%Y%m%dT%H%M%SZ-") + secrets.token_hex(2)
         folder = HOME / token
@@ -223,7 +242,7 @@ def execute(text, nightly=False, started=None, *, fresh=False, scenario=None):
             "complaint": text,
             "started": t.isoformat(),
             "stage": "Creating a store backup in Box"
-            if fresh
+            if fresh and not store
             else "Checking Box backups",
             "runs": [],
             "cards": [],
@@ -231,12 +250,10 @@ def execute(text, nightly=False, started=None, *, fresh=False, scenario=None):
             "verdict": None,
         }
 
-        if origin:
-            case.update(
-                scenario_origin=origin,
-                source="scenario",
-                stage="Preparing an isolated checkout scenario",
-            )
+        if store:
+            case.update(workspace=store["id"], scenario_origin=store["origin"])
+            if copy:
+                case["stage"] = "Saving the shop's copy in Box"
 
         def save():
             case["updated"] = stamp().isoformat()
@@ -251,9 +268,19 @@ def execute(text, nightly=False, started=None, *, fresh=False, scenario=None):
             # become expectations only once a full checkout has succeeded.
             if baseline is None and n > 1 and case["runs"][0].get("selection"):
                 baseline = {"selection": case["runs"][0]["selection"]}
-            return trial(
+            result = trial(
                 s, g, swap, kind, folder / str(n), baseline, case.get("wanted")
             )
+            lab = result.pop("lab", None)
+            if lab and "lab" not in case:
+                case["lab"] = lab
+                shop = {k: s.m[k] for k in lab}
+                if shop != lab:
+                    case["events"].append(
+                        f"The shop runs WordPress {shop['wordpress']} and PHP {shop['php']}. "
+                        f"Every attempt used WordPress {lab['wordpress']} and PHP {lab['php']}."
+                    )
+            return result
 
         def php_log(n):
             path = folder / str(n) / "php.log"
@@ -265,11 +292,11 @@ def execute(text, nightly=False, started=None, *, fresh=False, scenario=None):
 
         try:
             clock = time.monotonic()
-            if scenario:
+            if store:
                 from onboarding import Workspace, upload
 
-                box = Workspace(origin)
-                receipt = upload(box, scenario[0], scenario[1])
+                box = Workspace(store["id"])
+                receipt = upload(box, *copy) if copy else None
             else:
                 receipt = capture()
             case["capture_s"] = round(time.monotonic() - clock, 2)
@@ -279,11 +306,13 @@ def execute(text, nightly=False, started=None, *, fresh=False, scenario=None):
                 )
                 save()
             read_start = time.monotonic()
-            if not scenario:
+            if not store:
                 box = Box()
             good, current = read_pair(box, requested=receipt)
             case["retrieval_s"] = round(time.monotonic() - read_start, 2)
             case["state_key"] = identify(good, current)
+            if store and good:
+                good = compare(case, good, current)
             if nightly:
                 case["previous_incident"] = previous_incident(HOME, case)
             planner = Planner()
@@ -310,7 +339,9 @@ def execute(text, nightly=False, started=None, *, fresh=False, scenario=None):
                 stage="Interrupted",
                 detail=(
                     "Could not create or verify a fresh backup. No older backup was tested."
-                    if not case["runs"]
+                    if not case["runs"] and not isinstance(exc, TooLarge)
+                    else str(exc)
+                    if isinstance(exc, TooLarge)
                     else "Infrastructure error during "
                     + case["stage"]
                     + ". No plugin verdict."
@@ -320,6 +351,14 @@ def execute(text, nightly=False, started=None, *, fresh=False, scenario=None):
             save()
             print(token, case["stage"], case["detail"], case["error"], flush=True)
             raise
+        finally:
+            if store and case["runs"]:
+                try:
+                    reset()
+                except (RuntimeError, OSError, ValueError, subprocess.SubprocessError):
+                    print(
+                        token, "Lab reset failed. The next case resets it.", flush=True
+                    )
         case.update(stage="Filing evidence in Box", finished=stamp().isoformat())
         save()
         try:
@@ -356,9 +395,7 @@ if __name__ == "__main__":
             from onboarding import Workspace
 
             target_box = (
-                Workspace(report["scenario_origin"])
-                if report.get("scenario_origin")
-                else Box()
+                Workspace(report["workspace"]) if report.get("workspace") else Box()
             )
             archive(target_box, report, path.parent, lambda: write(path, report))
     elif args.backup:

@@ -1,5 +1,6 @@
 <?php
 // Invoked only on the checkpoint copy. No database archive or merchant credentials.
+// Physical products ship free, so the browser also tests the delivery address.
 if (!defined('WP_CLI') || !WP_CLI || home_url() !== 'http://127.0.0.1:8080') throw new RuntimeException('Loopback lab required');
 $scenario = json_decode(file_get_contents(dirname(ABSPATH).'/trial/scenario.json'),true,32,JSON_THROW_ON_ERROR);
 update_option('blogname',$scenario['name']);
@@ -11,7 +12,7 @@ foreach (array_reverse($scenario['products']) as $row) {
     $item = new WC_Product_Simple();
     $item->set_name($row['name']);
     $item->set_regular_price($row['price']);
-    $item->set_virtual(true);
+    $item->set_virtual($row['virtual']);
     $item->set_status('publish');
     $item->save();
 }
@@ -21,4 +22,7 @@ foreach ($scenario['offers'] as $i=>$row) {
     $c->set_discount_type($row['kind']);
     $c->set_amount($row['amount']);
     $c->save();
+}
+if (in_array(false, array_column($scenario['products'], 'virtual'), true)) {
+    (new WC_Shipping_Zone(0))->add_shipping_method('free_shipping');
 }
