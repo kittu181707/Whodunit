@@ -8,9 +8,9 @@ import secrets
 import zipfile
 from decimal import Decimal
 
-from gateway import Box, sha
+from agent.gateway import Box, sha
+from agent.snapshots import download, unpack
 from lab.trees import tree_digest
-from snapshots import download, unpack
 
 SLUG = r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,95}"
 # Shown to the owner and never fetched, so a local or staging address is fine.

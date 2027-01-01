@@ -1,8 +1,8 @@
 # Operator guide
 
-## A paired shop
+## Private test store
 
-Only use the private demo with a trusted, single-user workstation. The agent's backup permission cannot run maintenance commands. For a repair, stop other writers, review the plugin and backup evidence, confirm that downgrade is supported and ensure an operator can recover the original code. A database hash detects changes after they occur. It cannot prevent them.
+Use the private store controls on a trusted, single-user workstation. The operator CLI checks the configured organization in [ops/owner.py](../ops/owner.py). The agent's backup permission cannot run maintenance commands. For a repair, stop other writers, review the plugin and backup evidence, confirm that downgrade is supported and ensure an operator can recover the original code. A database hash detects changes after they occur. It cannot prevent them.
 
 ### Windows owner app
 
@@ -32,7 +32,7 @@ python -m ops.console --org "$ORG"
 3. Only with specific owner authorization, tick the maintenance and compatibility confirmation and select **Approve and verify**. Review the browser confirmation. Wait for the post-check and database comparison. Keep the process running until a final receipt appears.
 4. If disconnected, read the journal before retrying. Use recovery only for the exact interrupted exchange. A changed database or runtime requires manual review. If the old files are restored, consult the separate fresh checkout result before reopening. The previous problem may still exist. Close the console with Ctrl+C when finished.
 
-The console uses loopback, browser origin checks and the existing Fly operator account. Any trusted local process with the same access can act as operator. Never expose the console to a shared machine, reverse proxy, public network or the model. Only the private demo supports file replacement. See [the command line](#command-line).
+The console uses loopback, browser origin checks and the existing Fly operator account. Any trusted local process with the same access can act as operator. Never expose the console to a shared machine, reverse proxy, public network or the model. This console controls only the private store. For connected sites, the owner reviews the change in WordPress. See [the command line](#command-line).
 
 ### Command line
 
@@ -56,11 +56,11 @@ The board shows the latest paired check and most recent qualifying pass. It flag
 
 ## Connected shops
 
-Any visitor to the board can connect a WooCommerce shop. Nobody reviews the files first. The lab is the safeguard: it has no keys, connectors or outside network, every attempt starts from checkpoint v1, and the lab returns to v1 after the last attempt. Set `WHODUNIT_CONNECT=off` on the agent to stop new connections. Connected shops keep working.
+Any visitor to the board can connect a WooCommerce shop. Nobody reviews the files first. The lab has no keys, connectors or external network access. It restores checkpoint v1 before each attempt and after the last attempt. Set `WHODUNIT_CONNECT=off` on the agent to stop new connections. Connected shops keep working.
 
 **Pairing.** The board creates a random secret, stores only its hash and keeps the secret in an HTTP-only cookie. The downloaded plugin carries the same secret. It gives access to one shop's cases, so treat the ZIP and the board link in WordPress like a password. A pairing that no shop uses within a day is dropped.
 
-**What arrives.** The plugin sends the active plugins and theme, versions, the shop's name, address and currency, up to 20 visible in-stock simple products and 10 general coupon rules. The agent rejects unknown fields, files that don't match their fingerprints, unsafe paths and archives over 49 MB. Each shop has its own folder under Whodunit/Stores in Box, with its own backups, checks and case memory.
+**What arrives.** The plugin sends the active plugins and theme, versions, the shop's name, address and currency, up to 20 visible in-stock products (variations become simple items at their listed prices) and 10 general coupon rules. The agent rejects unknown fields, files that don't match their fingerprints, unsafe paths and archives over 49 MB. Each shop has its own folder under Whodunit/Stores in Box, with its own backups, checks and case memory.
 
 **When it runs.** The first copy, a plugin change and a restored version each start a check. Once a day the plugin sends a copy only if something changed. A shop can send 12 copies a day, and one shop is tested at a time. Scheduled copies need WP-Cron.
 

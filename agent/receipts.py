@@ -3,9 +3,9 @@
 import json
 import re
 
-from casebook import write
-from engine import HOME
-from gateway import Box
+from agent.casebook import write
+from agent.engine import HOME
+from agent.gateway import Box
 
 
 def fetch(box, case):

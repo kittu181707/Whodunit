@@ -8,7 +8,7 @@ import subprocess
 import zipfile
 from pathlib import Path
 
-from gateway import LIMIT, Box, sha
+from agent.gateway import LIMIT, Box, sha
 from store.inventory import plugin_inventory, settings, versions
 
 SITE = Path("/home/sprite/whodunit/site")

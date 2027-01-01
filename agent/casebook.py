@@ -9,13 +9,13 @@ import subprocess
 import time
 from contextlib import contextmanager
 
-from capture import capture
-from detective import MAX_ATTEMPTS, investigate
-from engine import HOME, TooLarge, reset, trial
-from gateway import Box, GatewayError, sha
-from planner import Planner
-from scope import preflight
-from snapshots import checkout_record, diff, read_pair, unsupported_changes
+from agent.capture import capture
+from agent.detective import MAX_ATTEMPTS, investigate
+from agent.engine import HOME, TooLarge, reset, trial
+from agent.gateway import Box, GatewayError, sha
+from agent.planner import Planner
+from agent.scope import preflight
+from agent.snapshots import checkout_record, diff, read_pair, unsupported_changes
 
 
 def stamp():
@@ -293,7 +293,7 @@ def execute(
         try:
             clock = time.monotonic()
             if store:
-                from onboarding import Workspace, upload
+                from agent.onboarding import Workspace, upload
 
                 box = Workspace(store["id"])
                 receipt = upload(box, *copy) if copy else None
@@ -395,7 +395,7 @@ def shelve():
             print("Box kept the past convictions:", exc)
 
 
-if __name__ == "__main__":
+def main():
     os.umask(0o077)
     p = argparse.ArgumentParser()
     a = p.add_mutually_exclusive_group(required=True)
@@ -417,7 +417,7 @@ if __name__ == "__main__":
             report = json.loads(path.read_text())
             if report["stage"] != "Archive pending":
                 p.error("Only pending reports can be retried")
-            from onboarding import Workspace
+            from agent.onboarding import Workspace
 
             target_box = (
                 Workspace(report["workspace"]) if report.get("workspace") else Box()
@@ -427,3 +427,7 @@ if __name__ == "__main__":
         execute("Back up and check now", fresh=True)
     else:
         execute(args.complaint or "Nightly checkout patrol", args.nightly)
+
+
+if __name__ == "__main__":
+    main()

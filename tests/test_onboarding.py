@@ -12,19 +12,16 @@ from unittest.mock import Mock, patch
 
 from test_verified_backups import MemoryBox, browser
 
-import casebook
-import engine
-import onboarding
-import stores
-from gateway import sha
+from agent import casebook, engine, onboarding, stores
+from agent.gateway import sha
+from agent.snapshots import bundle, read_pair
 from lab.trees import tree_digest
 from ops.assess_replay import assess
-from snapshots import bundle, read_pair
 
 try:
     from fastapi.testclient import TestClient
 
-    import server
+    from agent import server
 
     READY = True
 except (ImportError, RuntimeError):
@@ -231,7 +228,7 @@ class Connected(unittest.TestCase):
             p = patch.object(target, name, value)
             p.start()
             self.addCleanup(p.stop)
-        p = patch("planner.connections", return_value=[])
+        p = patch("agent.planner.connections", return_value=[])
         p.start()
         self.addCleanup(p.stop)
 

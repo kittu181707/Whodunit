@@ -7,9 +7,9 @@ from unittest.mock import Mock
 from test_detective import snap
 from test_verified_backups import MemoryBox, check
 
-from casebook import previous_incident, write
-from companion import health, remember, respond
-from detective import investigate
+from agent.casebook import previous_incident, write
+from agent.companion import health, remember, respond
+from agent.detective import investigate
 
 
 class Companion(unittest.TestCase):

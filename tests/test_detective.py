@@ -4,8 +4,8 @@ import itertools
 import unittest
 from types import SimpleNamespace
 
-from detective import investigate
-from planner import Planner
+from agent.detective import investigate
+from agent.planner import Planner
 
 
 def snap(version, n):

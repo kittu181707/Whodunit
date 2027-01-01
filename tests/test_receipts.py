@@ -6,8 +6,8 @@ from unittest.mock import patch
 
 from test_verified_backups import MemoryBox
 
+from agent.receipts import fetch
 from ops import owner
-from receipts import fetch
 
 
 class ReceiptTests(unittest.TestCase):

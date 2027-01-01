@@ -4,9 +4,9 @@ import argparse
 import json
 from types import SimpleNamespace
 
-from detective import investigate
-from engine import validate_result
-from planner import Planner
+from agent.detective import investigate
+from agent.engine import validate_result
+from agent.planner import Planner
 
 
 def assess(data):

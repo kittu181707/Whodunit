@@ -4,8 +4,8 @@ import json
 import re
 from pathlib import Path
 
-from gateway import base, call, connections
-from scope import coupon_code, site_wide
+from agent.gateway import base, call, connections
+from agent.scope import coupon_code, site_wide
 
 COUPON_WORDS = re.compile(
     r"discount|coupon|voucher|promo|\bcode\b|price|total", re.IGNORECASE
@@ -21,7 +21,7 @@ GENERIC = re.compile(
     r"guests?|plugins?|none|null|unknown|anything|everything|n/?a)",
     re.IGNORECASE,
 )
-MODEL = Path(__file__).resolve().parents[1] / "qwen.gguf"
+MODEL = Path(__file__).resolve().parents[2] / "qwen.gguf"
 
 
 class Planner:

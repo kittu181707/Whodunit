@@ -2,8 +2,8 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-import server
-from sitecheck import address, target
+from agent import server
+from agent.sitecheck import address, target
 
 
 class URLTest(unittest.TestCase):

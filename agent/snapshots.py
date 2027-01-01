@@ -7,12 +7,12 @@ import stat
 import zipfile
 from pathlib import Path
 
-from gateway import LIMIT, sha
+from agent.gateway import LIMIT, sha
 from lab.measure import checked_choice, checked_totals, stages
 from lab.trees import tree_digest
 
 STAMP = re.compile(r"\d{8}T\d{6}Z(?:-[a-zA-Z0-9._-]+)?")
-ROOT = Path(__file__).parent
+ROOT = Path(__file__).parents[1]
 
 
 def request_mismatch(case):

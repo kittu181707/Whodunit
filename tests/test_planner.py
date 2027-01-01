@@ -4,7 +4,7 @@ import json
 import unittest
 from unittest.mock import Mock
 
-from planner import Planner
+from agent.planner import Planner
 
 
 class PlannerTest(unittest.TestCase):

@@ -7,12 +7,12 @@ import subprocess
 import time
 from pathlib import Path
 
-from casebook import exclusive, write
-from detective import investigate
-from engine import LAB, ROOT, load, remote, trial
-from gateway import Box, sha
-from planner import Planner
-from snapshots import read_pair
+from agent.casebook import exclusive, write
+from agent.detective import investigate
+from agent.engine import LAB, ROOT, load, remote, trial
+from agent.gateway import Box, sha
+from agent.planner import Planner
+from agent.snapshots import read_pair
 
 
 def prepare(snapshot, size, faults):

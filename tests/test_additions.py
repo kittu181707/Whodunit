@@ -5,8 +5,8 @@ import zipfile
 from types import SimpleNamespace
 from unittest.mock import Mock
 
-from detective import investigate
-from snapshots import bundle, compatible, diff, unpack
+from agent.detective import investigate
+from agent.snapshots import bundle, compatible, diff, unpack
 
 
 def pair(active=True, flat=False):

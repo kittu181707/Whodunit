@@ -6,8 +6,8 @@ import re
 import threading
 from pathlib import Path
 
-from casebook import write
-from snapshots import checkout_record, passed, request_mismatch
+from agent.casebook import write
+from agent.snapshots import checkout_record, passed, request_mismatch
 
 LOCK = threading.Lock()
 PRIVATE = re.compile(

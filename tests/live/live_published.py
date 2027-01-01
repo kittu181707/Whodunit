@@ -15,12 +15,12 @@ from pathlib import Path
 
 from replay_extensions import PACKAGES
 
-from casebook import archive, exclusive, write
-from detective import investigate
-from engine import LAB, ROOT, load, remote, trial
-from gateway import Box, sha
-from planner import Planner
-from snapshots import read_pair
+from agent.casebook import archive, exclusive, write
+from agent.detective import investigate
+from agent.engine import LAB, ROOT, load, remote, trial
+from agent.gateway import Box, sha
+from agent.planner import Planner
+from agent.snapshots import read_pair
 
 
 class Research(Box):

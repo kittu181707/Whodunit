@@ -3,9 +3,9 @@ from unittest.mock import Mock, patch
 
 from test_detective import snap
 
-from casebook import execute
-from detective import investigate
-from scope import preflight, site_wide
+from agent.casebook import execute
+from agent.detective import investigate
+from agent.scope import preflight, site_wide
 
 
 class ScopeTests(unittest.TestCase):
@@ -28,7 +28,10 @@ class ScopeTests(unittest.TestCase):
             "In order to change the blog I need help",
             "test https://example.com/checkout",
         ]:
-            with patch("casebook.capture") as capture, self.assertRaises(ValueError):
+            with (
+                patch("agent.casebook.capture") as capture,
+                self.assertRaises(ValueError),
+            ):
                 execute(text)
             capture.assert_not_called()
 

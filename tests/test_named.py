@@ -10,9 +10,9 @@ from unittest.mock import Mock, patch
 
 from test_dynamic_checkout import baseline, passed, snapshot
 
-from detective import investigate
-from engine import validate_result
-from snapshots import bundle, checkout_record, request_mismatch
+from agent.detective import investigate
+from agent.engine import validate_result
+from agent.snapshots import bundle, checkout_record, request_mismatch
 from store.repair import qualify
 
 TOLD = {"coupon": True, "product": True}
@@ -70,7 +70,7 @@ class Named(unittest.TestCase):
                 qualify(case, "one")
 
     def test_older_mismatched_report_cannot_offer_approval(self):
-        import server
+        from agent import server
 
         case = run(Mock(return_value=passed(baseline()) | {"named": TOLD}))
         case.update(

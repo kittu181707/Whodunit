@@ -6,15 +6,15 @@ import subprocess
 import time
 from pathlib import Path
 
-from gateway import Box, sha
+from agent.gateway import Box, sha
+from agent.snapshots import bundle, diff, read_pair
 from lab.measure import NO_PRODUCT, checked_choice, checked_totals, stages
-from snapshots import bundle, diff, read_pair
 
 LAB = "whodunit-lab"
 ROOT = "/home/sprite/whodunit"
 RUN = ROOT + "/trial"
 PY = ROOT + "/.venv/bin/python"
-HOME = Path(__file__).resolve().parent.parent / "cases"
+HOME = Path(__file__).resolve().parents[2] / "cases"
 APPEND = """import sys,base64
 with open('/home/sprite/whodunit/input.zip',sys.argv[1]) as f:
     f.write(base64.b64decode(''.join(sys.argv[2:]),validate=True))
@@ -80,7 +80,7 @@ def load(snapshot, good, swap, kind, baseline, wanted=None):
     reset()
     restored = round(time.monotonic() - start, 2)
     inventory = json.loads(
-        remote(PY, "-c", (Path(__file__).parent / "lab/trees.py").read_text())
+        remote(PY, "-c", (Path(__file__).parents[1] / "lab/trees.py").read_text())
     )
     data = bundle(snapshot, good, swap, kind, baseline, inventory, wanted)
     if len(data) > 36_000_000:
@@ -215,7 +215,9 @@ def trial(snapshot, good, swap, kind, output, baseline=None, wanted=None):
 if __name__ == "__main__":
     good, current = read_pair(Box())
     if good is None:
-        raise SystemExit("Run casebook.py --nightly to check the first backup.")
+        raise SystemExit(
+            "Run python -m agent.casebook --nightly to check the first backup."
+        )
     expected = None
     for label, swap in (
         ("control", [c["slug"] for c in diff(good, current)]),

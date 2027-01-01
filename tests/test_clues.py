@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 from test_detective import evaluate
 
-from clues import collect, lead, php_errors, touched_hooks
+from agent.clues import collect, lead, php_errors, touched_hooks
 
 
 def side(files):

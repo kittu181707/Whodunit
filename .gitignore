@@ -17,3 +17,5 @@ artifacts/
 backups/
 playwright-report/
 test-results/
+*.mp4
+*.webm

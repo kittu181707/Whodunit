@@ -4,7 +4,7 @@ import json
 import unittest
 from pathlib import Path
 
-from gateway import sha
+from agent.gateway import sha
 
 EVIDENCE = Path(__file__).resolve().parents[1] / "docs" / "evidence"
 

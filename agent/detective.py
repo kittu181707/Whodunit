@@ -1,9 +1,9 @@
 """Bounded, repeated checkout experiments. Only direct observations qualify a remedy."""
 
-from clues import collect, lead
+from agent.clues import collect, lead
+from agent.scope import preflight
+from agent.snapshots import compatible, diff, request_mismatch, unsupported_changes
 from lab.measure import NO_PRODUCT
-from scope import preflight
-from snapshots import compatible, diff, request_mismatch, unsupported_changes
 
 MAX_ATTEMPTS = 36
 

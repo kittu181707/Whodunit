@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 if importlib.util.find_spec("fastapi"):
-    import server
+    from agent import server
 else:
     server = None
 

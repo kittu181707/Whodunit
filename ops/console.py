@@ -120,7 +120,7 @@ def create_app(org, fly, run=owner.main, *, desktop=None):
             "mark.svg",
         }:
             raise HTTPException(404)
-        return FileResponse(ROOT.parents[1] / "static" / asset)
+        return FileResponse(ROOT.parents[1] / "agent/static" / asset)
 
     @app.get("/state")
     def status():

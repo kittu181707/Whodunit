@@ -17,16 +17,16 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-import stores
-from casebook import attempt_budget, exclusive, execute, writing
-from companion import PRIVATE, health, remember
-from detective import MAX_ATTEMPTS
-from engine import HOME
-from gateway import GatewayError
-from planner import Planner
-from scope import preflight
-from sitecheck import inspect_page, target
-from snapshots import request_mismatch
+from agent import stores
+from agent.casebook import attempt_budget, exclusive, execute, writing
+from agent.companion import PRIVATE, health, remember
+from agent.detective import MAX_ATTEMPTS
+from agent.engine import HOME
+from agent.gateway import GatewayError
+from agent.planner import Planner
+from agent.scope import preflight
+from agent.sitecheck import inspect_page, target
+from agent.snapshots import request_mismatch
 
 ROOT = Path(__file__).parent / "static"
 DATA = Path(os.environ.get("WHODUNIT_REVIEW", HOME))
@@ -83,7 +83,7 @@ def allowed(request, token):
 @app.get("/wordpress/whodunit.zip")
 def extension(request: Request):
     """The plugin, already paired when this browser holds a connection."""
-    file = ROOT.parent / "wordpress" / "whodunit" / "whodunit.php"
+    file = ROOT.parents[1] / "wordpress" / "whodunit" / "whodunit.php"
     if not file.is_file():
         raise HTTPException(404)
     code = file.read_text(encoding="utf-8")
@@ -428,7 +428,7 @@ async def copy(request: Request):
 
 
 def take(store, upload, part, parts, digest, data):
-    from onboarding import validate, validate_content
+    from agent.onboarding import validate, validate_content
 
     raw = stores.receive(store, upload, part, parts, digest, data)
     if raw is None:
@@ -489,7 +489,7 @@ def earlier(token: str, request: Request):
     fix = stores.fix(case)
     if not fix:
         raise HTTPException(404, "No tested earlier version is available.")
-    from onboarding import Workspace, earlier_plugin
+    from agent.onboarding import Workspace, earlier_plugin
 
     try:
         data = earlier_plugin(Workspace(store["id"]), case, fix["slug"])

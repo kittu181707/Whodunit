@@ -11,8 +11,7 @@ from pathlib import Path
 from socketserver import TCPServer
 from unittest.mock import MagicMock, patch
 
-import capture
-import gateway
+from agent import capture, gateway
 from store import backup, inventory, service
 
 
@@ -52,12 +51,12 @@ class SnapshotRequest(unittest.TestCase):
         self.assertEqual(operation.call_count, 2)
 
     @patch("store.service.backup")
-    @patch("capture.time.sleep")
+    @patch("agent.capture.time.sleep")
     def test_cold_start_retries_connection_before_sending(self, sleep, operation):
         operation.return_value = self.receipt
         original = socket.create_connection
         with patch(
-            "capture.socket.create_connection",
+            "agent.capture.socket.create_connection",
             side_effect=[
                 ConnectionRefusedError(),
                 original(capture.ENDPOINT, timeout=2),
@@ -142,8 +141,8 @@ class StoreBackup(unittest.TestCase):
 
 
 class GatewayRetry(unittest.TestCase):
-    @patch("gateway.time.sleep")
-    @patch("gateway.request")
+    @patch("agent.gateway.time.sleep")
+    @patch("agent.gateway.request")
     def test_transient_read_retry_only(self, request, sleep):
         request.side_effect = [gateway.GatewayError(500), b"ok"]
         self.assertEqual(gateway.call("url"), b"ok")
@@ -159,8 +158,8 @@ class GatewayRetry(unittest.TestCase):
                 gateway.call("url", body=body)
             self.assertEqual(request.call_count, attempts)
 
-    @patch("gateway.time.sleep")
-    @patch("gateway.http.client.HTTPConnection")
+    @patch("agent.gateway.time.sleep")
+    @patch("agent.gateway.http.client.HTTPConnection")
     def test_dormant_box_get_waits_for_renewal(self, http, sleep):
         reply = http.return_value.getresponse.return_value
         reply.status = 500
@@ -175,8 +174,8 @@ class GatewayRetry(unittest.TestCase):
             gateway.call(url, body=b"upload")
         sleep.assert_not_called()
 
-    @patch("gateway.http.client.HTTPSConnection")
-    @patch("gateway.http.client.HTTPConnection")
+    @patch("agent.gateway.http.client.HTTPSConnection")
+    @patch("agent.gateway.http.client.HTTPConnection")
     def test_get_redirect_preserves_limit(self, http, https):
         first = http.return_value.getresponse.return_value
         first.status = 302

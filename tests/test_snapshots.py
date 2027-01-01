@@ -5,7 +5,7 @@ import unittest
 import zipfile
 from types import SimpleNamespace
 
-from snapshots import bundle, diff, unpack
+from agent.snapshots import bundle, diff, unpack
 
 
 def fixture(v):

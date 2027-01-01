@@ -9,8 +9,9 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 from zipfile import ZipFile
 
-from detective import investigate
-from engine import validate_result, verify
+from agent.detective import investigate
+from agent.engine import validate_result, verify
+from agent.snapshots import bundle, unpack
 from lab.measure import (
     BASE,
     NO_PRODUCT,
@@ -20,7 +21,6 @@ from lab.measure import (
     stages,
 )
 from lab.trees import installed
-from snapshots import bundle, unpack
 
 
 def baseline(coupon="ocean.25"):
@@ -148,7 +148,7 @@ class Checkout(unittest.TestCase):
 
     def test_no_product_means_no_evidence_or_experiments(self):
         answer = {"outcome": "unavailable", "steps": [], "step": "Select product"}
-        with patch("engine.remote", return_value=json.dumps(answer)) as call:
+        with patch("agent.engine.remote", return_value=json.dumps(answer)) as call:
             result = verify(None, None)
             call.assert_called_once()
         with self.assertRaises(ValueError):

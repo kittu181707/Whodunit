@@ -5,9 +5,9 @@ from unittest.mock import patch
 
 from test_snapshots import fixture
 
-from casebook import attempt_budget
+from agent.casebook import attempt_budget
+from agent.snapshots import compatible, diff
 from ops.compare_search import evaluate
-from snapshots import compatible, diff
 
 
 class Software(unittest.TestCase):

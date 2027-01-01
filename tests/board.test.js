@@ -25,7 +25,7 @@ function board(report, flags = {}, request) {
     fetch: () => new Promise(() => {}),
   });
   vm.runInContext(
-    readFileSync(join(__dirname, "../static/board.js"), "utf8"),
+    readFileSync(join(__dirname, "../agent/static/board.js"), "utf8"),
     ctx,
   );
   vm.runInContext(
@@ -339,7 +339,7 @@ test("only a displayed notification counts as delivered", () => {
     localStorage: { setItem: (name, value) => saved.set(name, value) },
     $: () => label,
   });
-  const code = readFileSync(join(__dirname, "../static/board.js"), "utf8");
+  const code = readFileSync(join(__dirname, "../agent/static/board.js"), "utf8");
   vm.runInContext(
     code.slice(
       code.indexOf("let pendingAlert"),

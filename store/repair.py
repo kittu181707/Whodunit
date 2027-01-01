@@ -11,9 +11,8 @@ import os
 import re
 import time
 
-from gateway import Box, sha
-from lab.trees import tree_digest
-from snapshots import (
+from agent.gateway import Box, sha
+from agent.snapshots import (
     checkout_record,
     compatible,
     diff,
@@ -21,6 +20,7 @@ from snapshots import (
     read_pair,
     request_mismatch,
 )
+from lab.trees import tree_digest
 from store.backup import SITE, archive, dump, run, schema, settings
 from store.maintenance import demo_only, freeze, order_proof, software
 

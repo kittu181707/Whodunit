@@ -11,8 +11,8 @@ import shutil
 import threading
 import zipfile
 
-from engine import HOME
-from gateway import LIMIT, sha
+from agent.engine import HOME
+from agent.gateway import LIMIT, sha
 
 ROOT = HOME.parent / "stores"
 TOKEN = re.compile(r"wd_([0-9a-f]{12})_[A-Za-z0-9_-]{43}")
@@ -177,7 +177,7 @@ def accepted(record, origin, name):
 
 def remove(record):
     """Delete the copies in Box first, so a failure leaves the connection usable."""
-    from onboarding import Workspace
+    from agent.onboarding import Workspace
 
     if record["origin"]:
         Workspace(record["id"]).clear()

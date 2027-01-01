@@ -5,7 +5,7 @@ from pathlib import Path
 
 from test_verified_backups import MemoryBox
 
-from casebook import archive, group_alert
+from agent.casebook import archive, group_alert
 
 
 class History(unittest.TestCase):

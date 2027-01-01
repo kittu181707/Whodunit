@@ -9,11 +9,11 @@ from contextlib import nullcontext, redirect_stdout
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-import casebook
-from detective import investigate
-from gateway import sha
+from agent import casebook
+from agent.detective import investigate
+from agent.gateway import sha
+from agent.snapshots import checkout_record, passed, read_pair
 from lab.measure import BASE, stages
-from snapshots import checkout_record, passed, read_pair
 
 
 def browser():

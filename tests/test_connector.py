@@ -3,7 +3,7 @@ import unittest
 from typing import ClassVar
 from unittest.mock import patch
 
-from planner import Planner
+from agent.planner import Planner
 
 
 class Connector(unittest.TestCase):
@@ -17,8 +17,8 @@ class Connector(unittest.TestCase):
 
     def test_free_model_provenance(self):
         with (
-            patch("planner.connections", return_value=[self.row]),
-            patch("planner.call") as call,
+            patch("agent.planner.connections", return_value=[self.row]),
+            patch("agent.planner.call") as call,
         ):
             planner = Planner()
             for model in ("a/one", "b/two"):
@@ -42,5 +42,5 @@ class Connector(unittest.TestCase):
             [self.row | {"upstream_host": "example.com"}],
             [self.row, self.row],
         ]:
-            with patch("planner.connections", return_value=rows):
+            with patch("agent.planner.connections", return_value=rows):
                 self.assertIsNone(Planner().url)

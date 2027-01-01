@@ -8,6 +8,39 @@ from pathlib import Path
 from urllib.request import urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
+# Keep existing Fly services, scheduled commands and installed desktop clients
+# working when a Sprite upgrades from the original flat directory layout.
+ENTRYPOINTS = {
+    "server.py": "from agent.server import app, cases\n",
+    "companion.py": "from agent.companion import owner_feed\n",
+    "casebook.py": (
+        "from agent.casebook import execute, main\n"
+        "if __name__ == '__main__':\n    main()\n"
+    ),
+    "receipts.py": (
+        "import sys\nfrom agent.receipts import sync\n"
+        "if __name__ == '__main__':\n    sync(sys.argv[1])\n"
+    ),
+}
+FILES = {
+    "agent": (
+        "agent/*.py",
+        "agent/static/*",
+        "lab/*.py",
+        "lab/*.php",
+        "wordpress/whodunit/whodunit.php",
+        "requirements.txt",
+    ),
+    "store": (
+        "store/*.py",
+        "store/*.php",
+        "agent/__init__.py",
+        "agent/gateway.py",
+        "agent/snapshots.py",
+        "lab/trees.py",
+        "lab/measure.py",
+    ),
+}
 PAIRS = {
     "classic-editor": ("1.6.7", "1.7.0"),
     "classic-widgets": ("0.2", "0.3"),
@@ -15,33 +48,34 @@ PAIRS = {
 }
 
 
+def add_runtime(archive, role):
+    for pattern in FILES[role]:
+        files = sorted(ROOT.glob(pattern))
+        if not files:
+            raise FileNotFoundError(pattern)
+        for path in files:
+            if path.is_file() and not path.is_symlink():
+                archive.add(
+                    path, arcname=path.relative_to(ROOT).as_posix(), recursive=False
+                )
+    if role == "agent":
+        for name, source in ENTRYPOINTS.items():
+            data = source.encode("utf-8")
+            member = tarfile.TarInfo(name)
+            member.size = len(data)
+            archive.addfile(member, io.BytesIO(data))
+
+
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("role", choices=["agent", "store"])
+    p.add_argument("role", choices=FILES)
     p.add_argument("--org", required=True)
     p.add_argument("--fly", default="flyctl")
     p.add_argument("--with-fixtures", action="store_true")
     a = p.parse_args()
     payload = io.BytesIO()
     with tarfile.open(fileobj=payload, mode="w:gz") as t:
-        files = [ROOT / "gateway.py"]
-        if a.role == "agent":
-            files.extend(ROOT.glob("*.py"))
-            files.extend((ROOT / "static").glob("*"))
-            files.extend((ROOT / "lab").glob("*.py"))
-            files.extend((ROOT / "lab").glob("*.php"))
-            files.append(ROOT / "wordpress/whodunit/whodunit.php")
-            files.append(ROOT / "requirements.txt")
-        else:
-            files.extend((ROOT / "store").glob("*.py"))
-            files.extend((ROOT / "store").glob("*.php"))
-            files.extend(
-                ROOT / name
-                for name in ("snapshots.py", "lab/trees.py", "lab/measure.py")
-            )
-        for f in sorted(set(files)):
-            if f.is_file() and not f.is_symlink():
-                t.add(f, arcname=f.relative_to(ROOT).as_posix(), recursive=False)
+        add_runtime(t, a.role)
         if a.with_fixtures:
             if a.role != "store":
                 p.error("Install the demo packages on the store only.")

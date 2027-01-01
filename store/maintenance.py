@@ -6,9 +6,9 @@ import subprocess
 import threading
 from contextlib import contextmanager
 
-from gateway import sha
+from agent.gateway import sha
+from agent.snapshots import unpack
 from lab.trees import tree_digest
-from snapshots import unpack
 from store.backup import SITE, run
 
 

@@ -1,65 +1,83 @@
 # Whodunit
 
-**Your checkout broke last night. By breakfast, the case is solved.**
+**Whodunit is a personal AI agent for WooCommerce store owners.** It finds plugin changes that break carts, discounts or checkout, shows you what went wrong, and restores a working version with your approval.
 
-You run a small WooCommerce shop. Several plugins updated overnight and customers can't pay. Which update did it? Rolling the whole shop back would erase the orders that came in since.
+[Open Whodunit](https://whodunit-agent-caqza.sprites.app/) · [Connect a store](#connect-a-store) · [Run locally](#run-locally) · [Deploy on Fly.io](docs/setup.md#provision-the-demo-once)
 
-Whodunit is a personal agent that finds out. It rebuilds your shop in a private lab, tries to buy something like a real customer, and undoes one change at a time until checkout works. When the evidence is strong enough, you can watch the failure and the working checkout side by side. If Whodunit cannot isolate the cause, it says so. Investigations never change your live store.
+![Whodunit identifies Guest Offers 1.1.0 and shows six checkout attempts before the update, with the update and after reverting it.](docs/images/guest-offers.png)
 
-![A solved case: Mailchimp for WP and FAZ Cookie Manager broke guest checkout together](docs/board.png)
+## The store looks fine. The coupon fails.
 
-*A live case from 30 December, shown in the current board. Two published plugins each work alone and [block guest checkout together](https://wordpress.org/support/topic/v1-27-0-issue-with-woocommerce-checkout/). Whodunit found the pair in 8 checkouts and 242 seconds. [Evidence](docs/evidence/published.json).*
+Three plugins updated overnight. This morning, a shopper says their coupon stopped working. Which update do you undo? Disabling plugins while customers are shopping can break something else. Restoring yesterday’s backup could erase today’s orders.
 
-## How it works
+[WooCommerce powers over 4 million stores](https://woocommerce.com/press/). In [Baymard’s survey of US online shoppers](https://baymard.com/lists/cart-abandonment-rate), **17%** cited website errors or crashes as a reason for abandoning a cart, excluding people who were just browsing. The survey covers ecommerce broadly and does not measure plugin failures specifically.
 
-1. **You complain** in your own words, such as "SAVE10 is rejected at checkout". A nightly patrol also checks without being asked.
-2. **It takes a fresh backup** and picks the newest earlier backup that passed checkout.
-3. **It checks the simple answers first.** A missing coupon, an ambiguous product name or an out-of-stock item stops the test before checkout.
-4. **It reproduces the failure twice** in a real browser. If it can't, it says so.
-5. **It ranks the suspects.** A model weighs which WooCommerce hooks each change touched and what the PHP log says.
-6. **It experiments.** Every trial starts from a clean copy with today's orders. Only the browser result decides who is guilty.
+## How Whodunit finds the cause
 
-## Connect your own shop
+1. **Keep a working copy.** When you connect a store, Whodunit tests a purchase in a private lab. A successful check gives it a reference for the next update.
+2. **Test a purchase.** Report what happened in your own words, or let the WordPress plugin flag a change. A browser checks the cart, discount, total and order confirmation.
+3. **Isolate the change.** The agent compares the latest copy with the most recent one that passed. It tests different plugin versions against the same cart. The model prioritizes suspects. The browser decides whether the purchase worked.
+4. **Review the fix.** Watch the recordings. For an eligible update, approve the exact version in WordPress. The plugin verifies the files, replaces that plugin alone and sends a fresh copy for another check. Your order database stays in place.
 
-No operator, no review queue, no code.
+If the lab cannot reproduce a failure consistently or isolate a cause, Whodunit reports what it could verify and withholds the repair.
 
-1. **Choose Connect my WooCommerce store** on the board and download the plugin. It is already paired with your browser.
-2. **Install it and authorize** in WordPress under Tools → Whodunit. It lists exactly what is sent: your plugin and theme files, up to 20 public products and general discount rules. Orders, customers, passwords and coupon codes stay on your site.
-3. **Whodunit buys something twice** on a private copy. Two passes make it your first verified backup.
-4. **It watches from then on.** After a plugin changes, the site sends a new copy and the next investigation starts by itself.
-5. **You decide on the fix.** WordPress can put the tested earlier version back with one click. It accepts the files only if they match the fingerprint your site recorded itself.
+## One case at Paper Trail Supply
 
-Your cases are visible only in your browser and your WordPress admin. Disconnecting deletes every copy.
+An **$18** calendar cost **$16.20** with a 10% coupon. After we updated Guest Offers from 1.0.0 to 1.1.0 on our WooCommerce test store, the same guest saw “Coupon is not valid.” In [case A872](docs/engineering.md#a-connected-woocommerce-store), both attempts with the update failed. Both attempts with the earlier version restored the discount.
 
-## Why Sprites and connectors
+We approved the repair in WordPress. The follow-up check passed, and we placed a second order through the storefront. WooCommerce still listed both orders at $16.20.
 
-| | |
+| Report a problem | Verify the repair |
 | --- | --- |
-| **A lab it can wreck** | Each trial restores a checkpoint in about 3 seconds, then installs a different set of plugins. |
-| **A sealed room** | The lab holds no keys and has no outside network, so a cloned shop can't email customers or charge cards. |
-| **Three Sprites** | The agent with its board, the lab and the demo store. The agent can only restore and run the lab. |
-| **Box connector** | Backups, recordings, reports and past convictions. The agent reads its own case history from Box. |
-| **OpenRouter connector** | Reads the complaint and ranks suspects. Keys stay in Fly's gateway. No plugin code, logs or customer data are sent. |
+| [![Whodunit home page with the complaint box and Check now action](docs/images/home.png)](docs/images/home.png) | [![Paper Trail Supply receipt after the repair showing the $1.80 discount and $16.20 total](docs/images/verified-order.png)](docs/images/verified-order.png) |
 
-## Try it
+Whodunit also reproduced a [reported conflict between Mailchimp for WordPress and FAZ Cookie Manager](https://wordpress.org/support/topic/v1-27-0-issue-with-woocommerce-checkout/). Each worked alone. Together they blocked guest checkout. [See the eight recorded trials](docs/evidence/published.json).
+
+## Why Fly.io Sprites and the Box connector
+
+Every test order changes the test database. If the next experiment inherits that order, a coupon limit or stock change could make an innocent plugin look responsible.
+
+- **The agent Sprite** keeps the case open after you close the browser. It coordinates the experiments and serves the case board.
+- **The lab Sprite** restores a clean [Fly.io checkpoint](https://docs.fly.io/sprites/sprites-2/overview) before each attempt. It runs WordPress, WooCommerce and a real browser with outbound internet access blocked. It has no connector credentials.
+- **The Box connector** keeps store copies, recordings and reports outside the lab. The agent can retrieve the last passing copy and keep the evidence through every reset. [Fly’s connector gateway](https://docs.fly.io/sprites/sprites-2/connectors) handles authentication, so the app never needs the Box access token.
+- **The OpenRouter connector** lets the agent interpret the complaint and rank plugin changes. It cannot approve a repair.
+
+## Connect a store
+
+Start with a staging store you control. Connect it **before** an update so Whodunit can save a working version.
+
+1. Open **Connect store** and choose **Connect my WooCommerce store**.
+2. Download the paired ZIP. Keep it private. In WordPress, go to **Plugins → Add Plugin → Upload Plugin**, install it and activate it.
+3. Under **Tools → Whodunit**, review what leaves the store and authorize the first copy. Wait for a passing check. Leave WP-Cron enabled for automatic checks.
+
+The plugin sends active plugin and theme files, store metadata, a small catalog and general discount rules. Customers, orders, passwords, original coupon codes and plugin settings stay on your site. A fault that depends on private settings may be missed.
+
+**Coverage today** includes guest purchases with one item, an optional coupon and cash on delivery. Whodunit can investigate a new plugin, an update or a conflict. It can restore a verified earlier version of an eligible plugin. It does not test live card payments or repair themes, WordPress core or PHP. [See the limits and measurements](docs/engineering.md).
+
+## Run locally
+
+Use Python 3.12 on Linux or WSL and a current Node.js release. The read-only board needs no Fly or Box credentials.
 
 ```sh
+python3.12 -m venv .venv
+. .venv/bin/activate
 python -m pip install -r requirements-dev.txt
 python -m unittest discover -s tests -b
 node --test tests/board.test.js
-WHODUNIT_REVIEW=/path/to/cases python -m uvicorn server:app   # read-only board
+WHODUNIT_REVIEW="$(mktemp -d)" python -m uvicorn agent.server:app --host 127.0.0.1
 ```
 
-To run investigations you need three Sprites and a Box account. Follow the [setup guide](docs/setup.md).
+Open [localhost:8000](http://127.0.0.1:8000/). An empty review directory shows the starting screen. For an investigation, follow the [deployment guide](docs/setup.md).
 
-## What it can and can't do
+## Repository map
 
-- **Handles** checkout and coupon failures caused by a plugin update, a new plugin, a silent file change, or two plugins that clash.
-- **Says so and stops** when the cause is something else or results are flaky. It names WordPress, PHP and theme changes but can't undo them.
-- **Doesn't cover** real payment gateways, other kinds of websites, or problems outside buying.
-- **Tests connected shops without their settings.** The copy has your real plugins and theme but not your database, so a fault that depends on plugin settings can be missed. Sizes and colors are tested as simple products of the same price. Multisite, subscriptions-only shops and software above 36 MB are not supported.
-- **Is a demo**, tested with fictional customers and cash on delivery. A repair needs the owner's explicit approval.
-
-More: [setup and behavior](docs/setup.md) · [operator guide](docs/operator.md) · [measurements and limits](ENGINEERING.md) · [evidence](docs/evidence)
-
-Built for [Fly.io Hack-mas 2026](https://fly.io/hackmas/).
+| Directory | Contents |
+| --- | --- |
+| [agent/](agent/) | Web app, case history, experiment selection and connector clients |
+| [wordpress/](wordpress/) | Store connection, export and owner-approved plugin restoration |
+| [lab/](lab/) | Isolated WordPress environment and browser verifier |
+| [store/](store/) | Private test store backups and repair tools |
+| [demo/](demo/) | Paper Trail Supply storefront and controlled plugin update |
+| [ops/](ops/) | Deployment, owner console and offline replay tools |
+| [tests/](tests/) | Python and browser tests, with live checks kept separate |
+| [docs/](docs/) | [Setup](docs/setup.md), [operations](docs/operator.md) and [case evidence](docs/evidence/) |

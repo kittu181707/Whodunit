@@ -6,7 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from companion import health, owner_feed, respond
+from agent.companion import health, owner_feed, respond
 from ops import owner
 from ops.desktop import DEMO_ORG, Desktop, resume
 from store import maintenance, repair
@@ -243,7 +243,7 @@ class Evidence(unittest.TestCase):
         )
 
     def test_older_references_are_retrievable_without_expanding_default_feed(self):
-        import server
+        from agent import server
 
         with (
             tempfile.TemporaryDirectory() as folder,

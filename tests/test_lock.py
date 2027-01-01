@@ -6,7 +6,7 @@ from importlib.util import find_spec
 from pathlib import Path
 from unittest.mock import patch
 
-import casebook
+from agent import casebook
 
 
 @unittest.skipUnless(find_spec("fcntl"), "The agent runs on Linux")

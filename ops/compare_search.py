@@ -6,8 +6,8 @@ import json
 from collections import Counter
 from types import SimpleNamespace
 
-from detective import investigate
-from planner import Planner
+from agent.detective import investigate
+from agent.planner import Planner
 
 
 def evaluate(size, labels, category, budget):
