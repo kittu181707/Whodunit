@@ -10,79 +10,44 @@
     <script defer src="/static/board.js"></script>
   </head>
   <body>
-    <a class="skip" href="#board">Skip to the latest case</a>
-    <button id="overlay" hidden aria-label="Close navigation"></button>
-    <nav id="sidebar" aria-label="Workspace">
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="top">
       <a class="brand" href="/"
-        ><img src="/static/mark.svg" alt="" />Whodunit</a
+        ><img src="/static/mark.svg" alt="" /><span>Whodunit</span></a
       >
-      <div id="shops" role="group" aria-label="Shop" hidden>
-        <button data-mine="1">My shop</button
-        ><button data-mine="">Demo shop</button>
-      </div>
-      <button id="home">
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path
-            d="m3 10 9-7 9 7v9a2 2 0 0 1-2 2h-4v-7H9v7H5a2 2 0 0 1-2-2z"
-          /></svg
-        >Overview
-      </button>
-      <button id="history">
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path
-            d="M3 6q0-2 2-2h5l2 3h7q2 0 2 2v9q0 2-2 2H5q-2 0-2-2zM3 10h18"
-          /></svg
-        >Case files<span id="count"></span>
-      </button>
-      <button id="patrol" disabled>
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M21 13.2A9 9 0 1 1 10.8 3 7.7 7.7 0 0 0 21 13.2Z" /></svg
-        >Nightly check
-      </button>
-      <button id="assistant">
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M4 5h16v11H9l-5 4zM8 9h8M8 12h5" /></svg
-        >Ask Whodunit
-      </button>
-      <div id="previous">
-        <h2>Recent cases</h2>
-        <div id="recent"></div>
-      </div>
-      <div class="navbottom">
-        <p id="invite">
-          Running a WooCommerce shop? Whodunit can watch yours too.
-        </p>
+      <nav aria-label="Main">
+        <button id="home">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              d="m3 10 9-7 9 7v9a2 2 0 0 1-2 2h-4v-7H9v7H5a2 2 0 0 1-2-2z"
+            /></svg
+          >Home
+        </button>
+        <button id="history">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              d="M3 6q0-2 2-2h5l2 3h7q2 0 2 2v9q0 2-2 2H5q-2 0-2-2zM3 10h18"
+            /></svg
+          >Cases
+        </button>
+        <button id="assistant">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 5h16v11H9l-5 4zM8 9h8M8 12h5" /></svg
+          >Ask
+        </button>
         <button id="settings">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path
               d="M15 7l4-4m-1 7 4-4M8 10l5-5 7 7-5 5q-4 4-8 0t1-7ZM6 18l-4 4"
             /></svg
-          ><span id="settings-label">Connect my store</span>
+          ><span id="settings-label">Connect store</span>
         </button>
-      </div>
-    </nav>
-    <header class="top">
-      <button
-        id="menu"
-        aria-label="Open navigation"
-        aria-controls="sidebar"
-        aria-expanded="false"
-      >
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M3 6h18M3 12h18M3 18h18" />
-        </svg>
-      </button>
-      <span id="avatar" aria-hidden="true">W</span>
-      <h1 id="page-title">Overview</h1>
-      <span id="store" hidden>WooCommerce store</span>
+      </nav>
       <div class="actions">
-        <button id="search" aria-label="Search case files">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path
-              d="M16 16l5 5M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0"
-            /></svg
-          ><span>Search cases</span><kbd>Ctrl K</kbd>
-        </button>
+        <div id="shops" role="group" aria-label="Shop" hidden>
+          <button data-mine="1">My shop</button
+          ><button data-mine="">Demo</button>
+        </div>
         <button id="bell" aria-label="Checkout alerts">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path
@@ -90,41 +55,86 @@
             />
           </svg>
         </button>
-        <button id="backup" disabled>
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path
-              d="M4 12a8 8 0 0 1 14-5l2 2M20 4v5h-5M20 12a8 8 0 0 1-14 5l-2-2M4 20v-5h5"
-            /></svg
-          ><span id="backup-label">Check now</span>
-        </button>
-        <button class="dark" id="open">
+        <button class="dark" id="open" hidden>
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M5 12h14M12 5v14" /></svg
           >New case
         </button>
       </div>
     </header>
-    <main>
-      <div class="wrap">
-        <p role="alert" id="backup-error" hidden></p>
-        <section id="health" hidden aria-label="Store health">
-          <div>
-            <h2>Right now</h2>
-            <strong id="condition"></strong>
+    <main id="main">
+      <p role="alert" id="backup-error" hidden></p>
+      <section id="front" aria-label="Home">
+        <div class="scene">
+          <h1 id="condition">One moment…</h1>
+          <p><b id="store"></b> <span id="verified"></span></p>
+          <div class="sleuth" aria-hidden="true">
+            <svg viewBox="0 0 130 128">
+              <use href="/static/portraits.svg#p0" />
+              <g class="lids"><path d="M50 53h8M72 53h8" /></g>
+              <g id="eyes"><path d="M54 52.6v2.4M76 52.6v2.4" /></g>
+              <g class="glass">
+                <path d="M106 92l9 15" />
+                <circle cx="99" cy="80" r="13" />
+                <path class="shine" d="M92 78q2-6 8-6" />
+              </g>
+            </svg>
           </div>
-          <div>
-            <h2>Last time checkout passed</h2>
-            <strong id="verified"></strong>
+          <form id="complaint">
+            <input
+              id="message"
+              aria-label="What went wrong with your shop?"
+              placeholder="What went wrong?"
+              minlength="3"
+              maxlength="240"
+              autocomplete="off"
+              required
+            />
+            <button type="submit" class="dark" id="submit">Investigate</button>
+          </form>
+          <button class="dark" id="follow" hidden>Watch it live</button>
+          <div id="examples" aria-label="Example complaints">
+            <button type="button">My website broke</button
+            ><button type="button">Nobody can pay</button
+            ><button type="button">Coupon rejected</button>
           </div>
-          <div id="checks">
-            <h2>Recent checks, newest on the right</h2>
-            <div id="bars"></div>
-          </div>
-        </section>
-        <div id="board" aria-live="polite">
-          <p class="loading">Opening your latest case…</p>
+          <p role="alert" id="problem"></p>
+          <p id="fresh"></p>
         </div>
-      </div>
+        <div class="tiles">
+          <button id="backup" disabled>
+            <i
+              ><svg viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  d="M4 12a8 8 0 0 1 14-5l2 2M20 4v5h-5M20 12a8 8 0 0 1-14 5l-2-2M4 20v-5h5"
+                /></svg
+            ></i>
+            <span
+              ><b id="backup-label">Check now</b
+              ><small>Try a purchase in the lab</small></span
+            >
+          </button>
+          <button id="patrol" disabled>
+            <i
+              ><svg viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  d="M21 13.2A9 9 0 1 1 10.8 3 7.7 7.7 0 0 0 21 13.2Z"
+                /></svg
+            ></i>
+            <span><b>Last night</b><small id="night"></small></span>
+          </button>
+          <button id="latest">
+            <i id="face"></i>
+            <span><b>Latest case</b><small id="latest-label"></small></span>
+          </button>
+        </div>
+        <div id="checks" hidden>
+          <span>Recent checks</span>
+          <div id="bars"></div>
+        </div>
+      </section>
+      <h1 id="page-title" class="sr" hidden></h1>
+      <div id="board" aria-live="polite" hidden></div>
     </main>
     <dialog id="notifications">
       <button class="x" aria-label="Close">×</button>
@@ -132,8 +142,8 @@
       <p id="notice"></p>
       <button id="alerts" hidden>Enable browser alerts</button>
       <p>
-        For alerts with the dashboard closed, open Whodunit Owner on your
-        Windows computer and enable Desktop alerts.
+        For alerts with this page closed, use Whodunit Owner on your Windows
+        computer.
       </p>
     </dialog>
     <dialog id="connection">
@@ -168,42 +178,8 @@
         <button class="dark" type="submit" id="ask">Ask</button>
       </form>
       <p id="answer" role="status">
-        Only the connected store can run lab tests. Other HTTPS links get one
-        public page check.
+        Ask about this case, or paste a link for a quick public page check.
       </p>
-    </dialog>
-    <dialog id="new">
-      <form id="complaint">
-        <button class="x" type="button" aria-label="Close">×</button>
-        <h2>What went wrong?</h2>
-        <p>
-          Say it in your own words. Name the coupon or product if you know it.
-          Leave out customer details.
-        </p>
-        <textarea
-          id="message"
-          aria-label="Checkout complaint"
-          maxlength="240"
-          rows="4"
-          placeholder="e.g. SAVE10 is rejected at checkout"
-          required
-          minlength="3"
-        ></textarea>
-        <div id="examples" aria-label="Example complaints">
-          <button type="button">Customers can't pay</button
-          ><button type="button">Our coupon is rejected</button
-          ><button type="button">Nobody can place an order</button>
-        </div>
-        <p>
-          <span id="fresh"></span>
-          Up to <span id="limit">12</span> test checkouts. Your live store stays
-          untouched.
-        </p>
-        <p role="alert" id="problem"></p>
-        <button type="submit" class="dark" id="submit">
-          Start investigation
-        </button>
-      </form>
     </dialog>
     <dialog id="drawer" class="sheetside">
       <button class="x" aria-label="Close">×</button>

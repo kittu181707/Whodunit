@@ -20,7 +20,6 @@ const fmt = (t) =>
 const title = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 const icon = (d) =>
   '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + d + '"/></svg>';
-const shield = icon("M12 2 4 5v6q0 7 8 11 8-4 8-11V5z M8 12l3 3 5-6");
 const play = icon("M7 4l13 8-13 8z");
 const box = (id, label) =>
   /^\d+$/.test(id)
@@ -57,6 +56,9 @@ let state = { cases: [] },
   selected = CASE.test(hash) ? hash : null,
   current = null,
   rendered = "",
+  tab = null,
+  settled,
+  entering,
   timer;
 const nameOf = (c) =>
   c.source === "nightly"
@@ -139,35 +141,33 @@ function change(k) {
       : esc(k.old) + " to " + esc(k.new);
 }
 // The wall has room for three people. Everyone is in the list below it.
+const face = (c, k) =>
+  `<svg viewBox="0 0 130 128" aria-hidden="true"><use href="/static/portraits.svg#p${c.cards.indexOf(k) % 4}"/></svg>`;
 function lineup(c) {
   const order = byRank(c);
   const shown = order.slice(0, 3);
-  return `<div class="wall of${shown.length}"><ul class="chart" aria-hidden="true"><li>190</li><li>180</li><li>170</li><li>160</li><li>150</li></ul>
-${shown
-  .map(
-    (k) => `<figure class="person ${esc(k.status)}">
-<svg viewBox="0 0 130 128" aria-hidden="true"><use href="/static/portraits.svg#p${c.cards.indexOf(k) % 4}"/></svg>
+  return `<div class="wall of${shown.length}">${shown
+    .map(
+      (k) => `<figure class="person ${esc(k.status)}">${face(c, k)}
 <figcaption><b>${esc(pretty(k.slug))}</b><span class="stamp ${esc(k.status)}">${esc(standing(k, c))}</span></figcaption></figure>`,
-  )
-  .join(
-    "",
-  )}${order.length > shown.length ? `<span class="more">and ${order.length - shown.length} more</span>` : ""}</div>`;
+    )
+    .join(
+      "",
+    )}${order.length > shown.length ? `<span class="more">and ${order.length - shown.length} more</span>` : ""}</div>`;
 }
 function suspect(k, c) {
   const closed = Boolean(c.verdict);
   const reason =
     k.status === "cleared"
       ? closed
-        ? "Alibi: undoing it was not needed for the fix."
-        : "Alibi: undoing it did not fix checkout."
+        ? "Alibi: undoing it was not needed."
+        : "Alibi: undoing it did not help."
       : k.motive || "";
-  return `<article class="suspect ${esc(k.status)}"><div><h3>${esc(pretty(k.slug))}</h3>
-<span class="version">${change(k)}</span></div>
-<span class="stamp ${esc(k.status)}">${esc(standing(k, c))}</span>
-${k.rank === 1 && !closed ? "<p>Prime suspect</p>" : ""}${reason ? `<p>${esc(reason)}</p>` : ""}${k.prior ? "<p>Named in a past case.</p>" : ""}${k.status === "guilty" && k.migration !== false ? '<p class="fail">' + (k.migration ? "It changed the database" : "It may have changed the database") + ". Make a backup before undoing it.</p>" : ""}</article>`;
+  return `<article class="suspect ${esc(k.status)}">${face(c, k)}<div><h3>${esc(pretty(k.slug))}</h3>
+<small>${change(k)}${k.rank === 1 && !closed ? ", prime suspect" : ""}${k.prior ? ", named before" : ""}</small>${reason ? `<p>${esc(reason)}</p>` : ""}${k.status === "guilty" && k.migration !== false ? '<p class="fail">' + (k.migration ? "It changed the database" : "It may have changed the database") + ". Back up before undoing it.</p>" : ""}</div>
+<span class="stamp ${esc(k.status)}">${esc(standing(k, c))}</span></article>`;
 }
 const tick = icon("m5 12 4 4L19 6");
-const arrow = icon("M9 5l7 7-7 7");
 const cross = icon("M6 6l12 12M18 6 6 18");
 const outcome = (r) =>
   r.outcome === "pass"
@@ -178,17 +178,16 @@ const outcome = (r) =>
         ? "Answered"
         : title(r.outcome);
 const watchable = (r) => ["pass", "fail"].includes(r.outcome);
-function clipOf(c, n) {
+function clipOf(c) {
   const ready = c.runs.filter(watchable);
   return (
-    ready.find((r) => r.n === n) ||
     ready.find((r) => r.outcome === "fail" && r.config === "Latest") ||
     ready.findLast((r) => r.config === "Latest") ||
     ready.at(-1)
   );
 }
 // Runs of one setup belong together. The order of the setups is the argument.
-function proof(c, n) {
+function proof(c) {
   const groups = [];
   for (const r of c.runs) {
     const last = groups.at(-1);
@@ -196,7 +195,6 @@ function proof(c, n) {
     else groups.push([r]);
   }
   if (!groups.length || (c.verdict && !c.runs.some(watchable))) return "";
-  const active = clipOf(c, n)?.n;
   const passed = c.runs.filter((r) => r.outcome === "pass").length;
   const result = (runs) => {
     const kinds = new Set(runs.map((r) => r.outcome));
@@ -206,19 +204,20 @@ function proof(c, n) {
     if (kinds.has("fail")) return ["fail", "Stopped at “" + runs[0].step + "”"];
     return ["mixed", "No checkout attempted"];
   };
-  return `<section class="proof"><div class="row"><h2>How we know</h2><small>${c.runs.some(watchable) ? `${passed} of ${c.runs.length} runs passed` : "No checkout attempted"}</small></div>
-<ol class="chain${groups.length === 4 ? " four" : ""}">${groups
+  return `<ol class="chain">${groups
     .map((runs) => {
       const [tone, text] = result(runs);
       return `<li class="${tone}"><h3>${esc(describe(runs[0].config, c))}</h3><p>${tone === "pass" ? tick : tone === "fail" ? cross : ""}${esc(text)}</p>
 <div class="runs">${runs
         .map(
           (r) =>
-            `<button class="run ${esc(r.outcome)}" data-clip="${r.n}" ${watchable(r) ? "" : "disabled"} ${r.n === active ? 'aria-current="true"' : ""} aria-label="Show run ${r.n}, ${esc(outcome(r))}"><i class="marker">${r.n}</i>${esc(outcome(r))}<small>${r.seconds ? Math.round(r.seconds) + "s" : ""}</small></button>`,
+            `<button class="run ${esc(r.outcome)}" data-run="${r.n}" ${watchable(r) ? "" : "disabled"} aria-label="Play run ${r.n}, ${esc(outcome(r))}">${play}Run ${r.n}</button>`,
         )
         .join("")}</div></li>`;
     })
-    .join("")}</ol></section>`;
+    .join(
+      "",
+    )}</ol><p class="tally">${passed} of ${c.runs.length} runs passed</p>`;
 }
 function comparison(c) {
   if (c.verdict !== "solved") return null;
@@ -255,32 +254,14 @@ function comparison(c) {
   }
   return null;
 }
-function evidence(c, clip, playing = false) {
-  const ready = c.runs.filter(watchable);
-  if (!ready.length) return "";
-  const r = clipOf(c, clip);
-  const fail = ready.find((x) => x.outcome === "fail" && x.config === "Latest");
-  const fix = comparison(c)?.[1];
-  const i = ready.indexOf(r);
-  const next = ready[(i + 1) % ready.length],
-    prev = ready.at(i - 1);
-  const controls =
-    ready.length > 1
-      ? `<div class="paging">
-<button data-clip="${prev.n}" aria-label="Previous clip">${arrow}</button>
-<small>${i + 1} of ${ready.length}</small>
-<button data-clip="${next.n}" aria-label="Next clip">${arrow}</button></div>`
-      : "";
-  const image = media(c, r, "checkout.png");
-  return `<section class="reel"><div class="row"><h2>Recording</h2>${controls}</div>
-${
-  playing
-    ? `<video class="poster" autoplay muted controls playsinline poster="${image}" src="${film(c, r)}"></video>`
-    : `<button class="poster" data-play="${r.n}" aria-label="Play run ${r.n}"><img src="${image}" alt="The checkout page at the end of run ${r.n}"><span class="play">${play}</span></button>`
-}
-<div class="row clip-info" aria-live="polite"><span><i class="marker">${r.n}</i>${esc(describe(r.config, c))}</span>
-<span class="stamp ${r.outcome}">${esc(outcome(r))}</span><button class="quiet" data-run="${r.n}">Details</button></div>
-${fail && fix ? `<div class="compare"><button data-play="${fail.n}">Watch failure</button><button data-play="${fix.n}">Watch fix in lab</button><button data-compare="${fail.n},${fix.n}">Side by side</button></div>` : ""}</section>`;
+// The failure and the fix next to each other, or the one recording that matters.
+function evidence(c) {
+  if (!c.runs.some(watchable)) return "";
+  const pair = comparison(c);
+  const clip = (r) =>
+    `<figure><button class="poster" data-run="${r.n}" aria-label="Play run ${r.n}"><img loading="lazy" src="${media(c, r, "checkout.png")}" alt="The checkout page at the end of run ${r.n}"><span class="play">${play}</span></button>
+<figcaption><span class="stamp ${r.outcome}">${pair ? (r.outcome === "pass" ? "Fixed" : "Broken") : esc(outcome(r))}</span>${esc(describe(r.config, c))}</figcaption></figure>`;
+  return `<div class="reel${pair ? " two" : ""}">${(pair || [clipOf(c)]).map(clip).join("")}</div>`;
 }
 function cartRows(c) {
   const { selection, totals } = c.baseline;
@@ -297,12 +278,8 @@ function cartRows(c) {
     )
     .join("");
 }
-const cartSummary = (c) =>
-  c.baseline
-    ? `<section class="cart"><h2>Test purchase</h2><dl class="cart-summary">${cartRows(c)}</dl></section>`
-    : "";
-const receipt = (c) =>
-  `<div class="desk"><div class="slip"><strong>${esc(c.baseline.selection.store || "Your shop")}</strong><span>Test purchase in the lab</span><dl class="cart-summary">${cartRows(c)}</dl><em>${tick}Order received</em></div></div>`;
+const receipt = (c, done) =>
+  `<div class="slip"><strong>${esc(c.baseline.selection.store || "Your shop")}</strong><span>Test purchase in the lab</span><dl class="cart-summary">${cartRows(c)}</dl>${done ? `<em>${tick}Order received</em>` : ""}</div>`;
 // Four plain steps for someone watching a case they just opened.
 function phases(c) {
   const at = /^(Writing|Filing)/.test(c.stage)
@@ -314,14 +291,14 @@ function phases(c) {
         ? 1
         : 0;
   return `<div class="desk"><ol class="steps">${[
-    ["Copy the shop", "A fresh copy goes into the sealed lab."],
-    ["Try to buy", "A real browser goes through checkout."],
-    ["Question the suspects", "Plugin changes are undone one at a time."],
-    ["Write the verdict", "Videos and results are filed."],
+    "Copy the shop",
+    "Try to buy",
+    "Question the suspects",
+    "Write the verdict",
   ]
     .map(
-      ([name, text], n) =>
-        `<li class="${n < at ? "done" : n === at ? "now" : ""}"><b>${name}</b><span>${text}</span></li>`,
+      (name, n) =>
+        `<li class="${n < at ? "done" : n === at ? "now" : ""}"><b>${name}</b></li>`,
     )
     .join("")}</ol></div>`;
 }
@@ -397,7 +374,18 @@ function headline(c) {
       ? "Ranking the suspects…"
       : "Investigating…";
 }
-function report(c, clip) {
+const TABS = {
+  watch: ["Watch", "M7 4l13 8-13 8z"],
+  proof: ["Proof", "m5 12 4 4L19 6"],
+  suspects: [
+    "Suspects",
+    "M4 21q0-8 8-8t8 8M12 3a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9",
+  ],
+  fix: ["Fix", "M14 6a5 5 0 0 0 6 6L10 21l-5-5 9-10"],
+  order: ["Order", "M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6"],
+  notes: ["Notes", "M5 4h14v16H5zM9 9h6M9 13h6"],
+};
+function report(c) {
   const closed = Boolean(c.verdict);
   const caption =
     c.scenario_origin && !c.workspace
@@ -418,60 +406,78 @@ function report(c, clip) {
           ? "running"
           : "review";
   const suspects = c.cards.length > 0;
-  const ready = c.runs.some(watchable);
+  const bought = c.baseline && tone === "success" && !suspects;
   const scene = suspects
     ? lineup(c)
     : !closed
       ? phases(c)
-      : c.baseline && tone === "success"
-        ? receipt(c)
+      : bought
+        ? `<div class="desk">${receipt(c, true)}</div>`
         : "";
   const pair = comparison(c);
   const fix = c.workspace && state.store?.fix?.case === c.id;
-  const time = !closed
-    ? "Up to " + (c.budget || 12) + " checkouts"
-    : c.stage !== "Complete"
-      ? c.stage
-      : !ready
-        ? "No checkout attempted"
-        : c.elapsed_s
-          ? (c.verdict === "solved" ? "Solved in " : "Took ") +
-            Math.round(c.elapsed_s) +
-            "s"
-          : c.stage;
-  const intro = `<article class="sheet ${tone}${scene ? "" : " plain"}"><div class="verdict">
-<div class="quote">${caption}<time>${fmt(c.started)}</time></div><h2>${esc(headline(c))}</h2><p>${esc(plain(c))}</p>
-<div class="next">${fix ? `<a class="dark" target="_blank" rel="noopener noreferrer" href="${esc(shopAdmin())}">Review the fix in WordPress</a>` : ""}${pair ? `<button class="${fix ? "" : "dark"}" data-compare="${pair[0].n},${pair[1].n}">${play}Watch it break and work</button>` : ready && closed ? `<button class="dark" data-play="${clipOf(c).n}">${play}Watch the recording</button>` : ""}<button id="ask-case">Ask about this case</button></div>
-<div class="facts"><span>${shield}Lab-only checkouts</span><span>${esc(time)}</span></div></div>${scene}</article>`;
-  const list = suspects
-    ? `<section class="lineup"><div class="row"><h2>Suspects</h2><small>${c.cards.length} ${c.cards.length === 1 ? "plugin change" : "plugin changes"}</small></div>${byRank(
-        c,
-      )
-        .map((k) => suspect(k, c))
-        .join("")}</section>`
-    : "";
-  const cart = suspects || tone !== "success" ? cartSummary(c) : "";
-  const fixes = remedies(c);
-  const reel = evidence(c, clip);
-  const stack = (...parts) => {
-    const html = parts.join("");
-    return html && `<div class="stack">${html}</div>`;
+  const actions = [
+    fix
+      ? `<a class="dark" target="_blank" rel="noopener noreferrer" href="${esc(shopAdmin())}">Review the fix in WordPress</a>`
+      : "",
+    pair
+      ? `<button class="${fix ? "" : "dark"}" data-compare="${pair[0].n},${pair[1].n}">${play}Watch it break and work</button>`
+      : closed && c.runs.some(watchable)
+        ? `<button class="dark" data-run="${clipOf(c).n}">${play}Watch the recording</button>`
+        : "",
+  ].join("");
+  const panels = {
+    watch: evidence(c),
+    proof: proof(c),
+    suspects: suspects
+      ? `<div class="suspects">${byRank(c)
+          .map((k) => suspect(k, c))
+          .join("")}</div>`
+      : "",
+    fix: remedies(c),
+    order: c.baseline && !bought ? receipt(c) : "",
+    // Until something was tested, the steps above say it all.
+    notes: closed || c.runs.length ? caseNotes(c) : "",
   };
-  // A long list of suspects needs more on the other side to stay level.
-  const crowd = c.cards.length > 2;
-  const aside = suspects && crowd && !fixes;
-  const columns = suspects
-    ? crowd
-      ? [stack(reel, cart), stack(list, fixes || caseNotes(c, true))]
-      : [reel, stack(list, cart, fixes)]
-    : [reel, stack(cart, fixes)];
-  const pairs = columns.filter(Boolean);
-  // With nothing else beside the recording, the notes take that place.
-  const beside = aside || (pairs.length === 1 && !!reel);
-  if (beside && !aside) pairs.push(caseNotes(c, true));
-  return `<div class="grid">${intro}${proof(c, clip)}${pairs.length ? `<div class="pairs${pairs.length === 1 ? " one" : ""}">${pairs.join("")}</div>` : ""}${beside ? "" : caseNotes(c, closed && !reel)}</div>`;
+  const open = Object.keys(panels).filter((name) => panels[name]);
+  const first =
+    !closed && panels.proof
+      ? "proof"
+      : closed && !panels.watch
+        ? "notes"
+        : open[0];
+  const active = open.includes(tab) ? tab : first;
+  return `<article class="sheet ${tone}${scene ? "" : " plain"}"><div class="verdict">
+<div class="quote">${caption}<time>${fmt(c.started)}</time></div><h2>${esc(headline(c))}</h2><p>${esc(plain(c))}</p>
+${actions ? `<div class="next">${actions}</div>` : ""}</div>${scene}${closed ? "" : '<span class="scan"></span>'}</article>
+<div class="tabs" role="tablist" aria-label="Case details"${open.length < 2 ? " hidden" : ""}>${open
+    .map(
+      (name) =>
+        `<button role="tab" id="tab-${name}" data-tab="${name}" aria-controls="panel-${name}" aria-selected="${name === active}" tabindex="${name === active ? 0 : -1}">${icon(TABS[name][1])}${TABS[name][0]}</button>`,
+    )
+    .join("")}</div>
+${open
+  .map(
+    (name) =>
+      `<section class="panel ${name}" role="tabpanel" id="panel-${name}" aria-labelledby="tab-${name}"${name === active ? "" : " hidden"}>${panels[name]}</section>`,
+  )
+  .join("")}`;
 }
-function caseNotes(c, open = false) {
+// Slide the marker under the open tab and show its panel.
+function openTab(name) {
+  const tabs = $("board").querySelector?.(".tabs");
+  if (!tabs) return;
+  const all = [...tabs.children];
+  all.forEach((b, i) => {
+    const on = name ? b.dataset.tab === name : b.ariaSelected === "true";
+    b.setAttribute("aria-selected", String(on));
+    b.tabIndex = on ? 0 : -1;
+    $("panel-" + b.dataset.tab).hidden = !on;
+    if (on) tabs.style.setProperty("--at", i);
+  });
+  tabs.style.setProperty("--tabs", all.length);
+}
+function caseNotes(c) {
   const snapshot = c.backups || [];
   const links = [
     c.direct
@@ -504,12 +510,21 @@ function caseNotes(c, open = false) {
         ),
     );
   return (
-    `<details class="notes record"${open ? " open" : ""}><summary><span>` +
-    "Case notes<small>" +
-    esc(c.model || "Checking…") +
-    "</small></span>" +
-    arrow +
-    "</summary>" +
+    "<small>" +
+    esc(
+      [
+        c.verdict && !c.runs.some(watchable)
+          ? "No checkout attempted"
+          : c.verdict && c.elapsed_s
+            ? "Took " + Math.round(c.elapsed_s) + "s"
+            : "",
+        c.stage !== "Complete" && c.verdict ? c.stage : "",
+        c.model || "Checking…",
+      ]
+        .filter(Boolean)
+        .join(", "),
+    ) +
+    "</small>" +
     (c.verdict && c.detail ? "<p>" + esc(c.detail) + "</p>" : "") +
     (events.length
       ? "<ul>" + events.map((s) => "<li>" + esc(s) + "</li>").join("") + "</ul>"
@@ -532,17 +547,16 @@ function caseNotes(c, open = false) {
         : "<p>Each attempt runs on an isolated store copy with a fictional guest and cash on delivery.</p>") +
     (c.direct
       ? ""
-      : "<p>If the latest checkout fails twice, the lab undoes changes one at a time and keeps the latest orders.</p>") +
-    "</details>"
+      : "<p>If the latest checkout fails twice, the lab undoes changes one at a time and keeps the latest orders.</p>")
   );
 }
 function remedies(c) {
   if (c.workspace) return shopNote(c);
   if (c.scenario_origin)
-    return '<section class="notes"><h2>Scenario replay</h2><p>General coupon rules and virtual products on a clean lab database. This result cannot verify the original checkout, site configuration or order preservation. No repair access.</p></section>';
+    return "<h3>Scenario replay</h3><p>General coupon rules and virtual products on a clean lab database. This result cannot verify the original checkout, site configuration or order preservation. No repair access.</p>";
   if (c.verdict !== "solved" || !c.validated_alternatives?.length) return "";
   return (
-    '<section class="notes repair"><h2>The fix that worked in the lab</h2>' +
+    "<h3>This fix worked in the lab</h3>" +
     c.validated_alternatives
       .map(
         (a) =>
@@ -597,8 +611,7 @@ function remedies(c) {
           ? "<p>Post-check · " + esc(c.repair.check) + "</p>"
           : "") +
         "</details>"
-      : "<p>Nothing has changed on your live store. Only the owner can approve a repair.</p>") +
-    "</section>"
+      : "<p>Nothing has changed on your live store. Only the owner can approve a repair.</p>")
   );
 }
 function answerQuestion(q, c, list) {
@@ -831,75 +844,78 @@ function recentRuns(list) {
     })
     .join("");
 }
+const shortly = (t) =>
+  fmt(t)
+    .replace(/ \d{4}, /, ", ")
+    .replace(" IST", "");
 function navigation(list) {
-  $("count").textContent = state.cases.length;
-  $("page-title").textContent = selected
+  const name = $("store").textContent;
+  $("page-title").textContent = current
     ? replay(current)
       ? "Scenario replay"
       : nameOf(current)
-    : $("store").textContent;
+    : "";
+  $("front").hidden = !!selected;
+  $("board").hidden = $("page-title").hidden = $("open").hidden = !selected;
   $("home").className = selected ? "" : "active";
-  $("patrol").className =
-    selected && state.patrol?.id === selected ? "active" : "";
-  $("history").className =
-    selected && state.patrol?.id !== selected ? "active" : "";
-  $("avatar").textContent = $("store")
-    .textContent.split(/\s+/)
-    .slice(0, 2)
-    .map((t) => t[0])
-    .join("")
-    .toUpperCase();
+  $("history").className = selected ? "active" : "";
   $("context").textContent = current
     ? nameOf(current) +
       " · " +
-      (replay(current) ? current.scenario_origin : $("store").textContent)
+      (replay(current) ? current.scenario_origin : name)
     : "Check a public page";
-  $("previous").hidden = !state.cases.length;
-  const recent = state.cases
-    .slice(0, 5)
-    .map(
-      (c) =>
-        `<button data-id="${esc(c.id)}" title="${esc(c.complaint)}" class="${c.id === selected ? "active" : ""}"><span class="dot ${esc(c.verdict || "running")}"></span><span>${esc(headline(c))}<small>${esc(
-          replay(c)
-            ? "Scenario"
-            : fmt(c.started)
-                .replace(/ \d{4}, /, ", ")
-                .replace(" IST", ""),
-        )}</small></span></button>`,
-    )
-    .join("");
-  if ($("recent").innerHTML !== recent) $("recent").innerHTML = recent;
+  const latest =
+    state.cases.find((c) => !replay(c) && c.id !== state.patrol?.id) || current;
+  $("latest").hidden = !latest;
+  if (latest) {
+    $("latest").dataset = Object.assign($("latest").dataset || {}, {
+      id: latest.id,
+    });
+    $("latest-label").textContent = headline(latest);
+    const named = byRank(latest)[0];
+    const portrait = named
+      ? face(latest, named)
+      : icon("M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6");
+    if ($("face").dataset?.of !== latest.id + portrait) {
+      $("face").innerHTML = portrait;
+      if ($("face").dataset) $("face").dataset.of = latest.id + portrait;
+    }
+  }
   const bars = recentRuns(list);
   $("checks").hidden = !bars;
   if ($("bars").innerHTML !== bars) $("bars").innerHTML = bars;
 }
 function summary() {
   const h = state.health;
+  const waiting = state.mine && !current && shopState(state.store);
   $("bell").hidden = !h || replay(current);
-  if (!h || replay(current)) {
-    $("health").hidden = true;
-    return;
-  }
-  $("health").hidden = !!selected;
-  $("condition").textContent =
-    {
-      "Checkout passed": "Checkout works",
-      "Checkout failed": "Checkout is broken",
-      "Needs review": "Needs your attention",
-      "Check overdue": "Check is overdue",
-      "Checking checkout": "Checking now",
-    }[h.state] || h.state;
-  $("verified").innerHTML = h.last_pass
-    ? fmt(h.last_pass)
-        .split(", ")
-        .map((part) => "<span>" + esc(part) + "</span>")
-        .join(" ")
-    : "Not yet";
-  $("health").className = h.alert
-    ? "attention"
-    : h.state === "Checkout passed"
-      ? "healthy"
+  $("condition").textContent = state.busy
+    ? "Checking now…"
+    : waiting
+      ? waiting.title
+      : !h || replay(current)
+        ? "What happened?"
+        : {
+            "Checkout passed": "Checkout works",
+            "Checkout failed": "Checkout is broken",
+            "Needs review": "Needs your attention",
+            "Check overdue": "Time for a check",
+            "Checking checkout": "Checking now…",
+            "No check yet": "Ready for the first check",
+          }[h.state] || h.state;
+  $("verified").textContent = waiting
+    ? waiting.text
+    : h?.last_pass && !replay(current)
+      ? "last passed " + shortly(h.last_pass)
       : "";
+  $("front").className = state.busy
+    ? "busy"
+    : h?.alert && !replay(current)
+      ? "attention"
+      : h?.state === "Checkout passed"
+        ? "healthy"
+        : "";
+  if (!h || replay(current)) return;
   $("notice").textContent =
     h.state +
     (h.time ? " · " + fmt(h.time) : "") +
@@ -940,13 +956,19 @@ function render() {
     list.find((c) => !replay(c)) ||
     list[0];
   if (current?.id !== selected) selected = null;
+  const end = current?.id + "/" + (current?.verdict || "");
+  if (settled?.startsWith(current?.id + "/") && settled !== end) {
+    // The verdict just came in. Show it arriving.
+    tab = null;
+    enter();
+  }
+  settled = end;
   summary();
   if (state.conversation && current && conversationID !== current.id) {
     const id = current.id;
     conversationID = id;
     $("thread").replaceChildren();
-    $("answer").textContent =
-      "Questions stay with this case. Use New case for a fresh investigation.";
+    $("answer").textContent = "Questions stay with this case.";
     fetch("/api/discussion/" + id)
       .then((r) => (r.ok ? r.json() : []))
       .then((rows) => showThread(id, rows))
@@ -974,11 +996,28 @@ function render() {
     state.readonly ||
     replay(current) ||
     (!!state.mine && !state.cases.length);
-  $("fresh").textContent = state.mine
-    ? "Whodunit uses the newest copy of your shop, sent " +
-      (state.store?.copied ? fmt(state.store.copied) : "earlier") +
-      ". To include today’s changes, start from Tools → Whodunit in WordPress."
-    : "Whodunit takes a fresh backup and rebuilds the shop in a private lab.";
+  const live = state.busy && list.find((c) => !c.verdict);
+  const closed = $("open").disabled;
+  $("complaint").hidden = $("examples").hidden = state.busy || closed;
+  $("submit").disabled = closed;
+  const setup = !live && state.mine && !current;
+  $("store").hidden = setup && !state.store?.name;
+  $("follow").hidden = !live && !setup;
+  $("follow").textContent = setup ? "Open store setup" : "Watch it live";
+  $("follow").onclick = () => (setup ? $("settings").click() : moveTo(live.id));
+  $("fresh").textContent = state.readonly
+    ? "Read-only evidence copy"
+    : live
+      ? "A real browser is shopping in the lab."
+      : state.busy
+        ? "The lab is busy with another shop. Try again in a few minutes."
+        : closed
+          ? ""
+          : state.mine
+            ? "Uses your shop’s copy from " +
+              (state.store?.copied ? shortly(state.store.copied) : "earlier") +
+              ". For newer changes, start from WordPress."
+            : "Your live shop is never touched. Leave out customer details.";
   $("open").title = state.readonly
     ? "Read-only evidence copy"
     : state.busy
@@ -990,26 +1029,29 @@ function render() {
   $("patrol").title = p
     ? "Nightly check: " + (p.verdict || "running")
     : "No nightly check yet";
-  $("limit").textContent = state.attempt_budget || 12;
+  $("night").textContent = p ? headline(p) : "No check yet";
   navigation(list);
   const key = JSON.stringify([
     current,
     selected,
     state.readonly,
-    state.mine && !current && state.store,
+    state.mine && state.store?.fix,
   ]);
   if (rendered !== key) {
     rendered = key;
-    $("board").innerHTML = current
-      ? report(current)
-      : state.mine
-        ? '<article class="sheet empty"><h2>' +
-          esc(shopState(state.store).title) +
-          "</h2><p>" +
-          esc(shopState(state.store).text) +
-          "</p></article>"
-        : '<article class="sheet empty"><h2>No cases yet</h2><p>Open a new case to test the connected checkout in the lab.</p></article>';
+    $("board").innerHTML = current ? report(current) : "";
+    openTab();
   }
+}
+// Entrances play once, not on every refresh of a running case.
+function enter() {
+  const page = document.body?.classList;
+  if (!page) return;
+  clearTimeout(entering);
+  page.remove("enter");
+  void document.body.offsetWidth;
+  page.add("enter");
+  entering = setTimeout(() => page.remove("enter"), 1600);
 }
 async function refresh() {
   clearTimeout(timer);
@@ -1036,8 +1078,7 @@ async function refresh() {
   } catch {
     $("backup-error").hidden = false;
     $("backup-error").textContent = "Connection lost. Reconnecting…";
-    if (!current)
-      $("board").textContent = "Waiting for a private connection to the agent…";
+    if (!current) $("condition").textContent = "Connecting…";
     timer = setTimeout(refresh, 10000);
     return;
   }
@@ -1059,12 +1100,15 @@ async function refresh() {
 }
 function moveTo(id) {
   selected = id;
+  tab = null;
+  rendered = "";
+  enter();
   if (typeof history !== "undefined")
     history.replaceState(null, "", id ? "#" + id : "/");
   if (id && id !== state.patrol?.id && !state.cases.some((c) => c.id === id))
     refresh();
   else render();
-  window.scrollTo({ top: 0, behavior: "smooth" });
+  window.scrollTo({ top: 0, behavior: "instant" });
 }
 $("patrol").onclick = () => moveTo(state.patrol.id);
 function filterCases() {
@@ -1093,7 +1137,8 @@ function filterCases() {
     (term ? "<p>No matching cases.</p>" : "<p>No cases yet.</p>");
 }
 $("filter").oninput = filterCases;
-$("history").onclick = $("search").onclick = () => {
+$("latest").onclick = () => moveTo($("latest").dataset.id);
+$("history").onclick = () => {
   $("filter").value = "";
   filterCases();
   $("drawer").showModal();
@@ -1107,7 +1152,7 @@ $("files").onclick = (e) => {
   }
 };
 $("home").onclick = () => moveTo(null);
-$("recent").onclick = $("bars").onclick = (e) => {
+$("bars").onclick = (e) => {
   const b = e.target.closest("[data-id]");
   if (b) moveTo(b.dataset.id);
 };
@@ -1142,11 +1187,9 @@ const shopAdmin = () =>
 function shopNote(c) {
   const fix = state.store?.fix;
   return (
-    '<section class="notes repair"><h2>' +
-    (fix?.case === c.id
-      ? "The fix that worked in the lab"
-      : "What was tested") +
-    "</h2>" +
+    "<h3>" +
+    (fix?.case === c.id ? "This fix worked in the lab" : "What was tested") +
+    "</h3>" +
     (fix?.case === c.id
       ? "<p><b>" +
         esc(pretty(fix.slug)) +
@@ -1159,7 +1202,7 @@ function shopNote(c) {
         esc(shopAdmin()) +
         '">Review the fix in WordPress ↗</a></p>'
       : "") +
-    "<p>Your plugins and theme, with your public products and general discounts. Orders, customers, plugin settings, payment providers and other WordPress versions are not part of this test.</p></section>"
+    "<p>Your plugins and theme, with your public products and general discounts. Orders, customers, plugin settings, payment providers and other WordPress versions are not part of this test.</p>"
   );
 }
 let paired = "";
@@ -1168,11 +1211,8 @@ function pairing() {
   $("shops").hidden = !store;
   for (const b of $("shops").children || [])
     b.className = !!b.dataset.mine === !!state.mine ? "active" : "";
-  $("settings-label").textContent = store
-    ? "Store connection"
-    : "Connect my store";
+  $("settings-label").textContent = store ? "My store" : "Connect store";
   const { title: heading, text } = shopState(store);
-  $("invite").hidden = !!store;
   $("connected").textContent = store
     ? (store.name ? store.name + " · " : "") + heading + ". " + text
     : "Whodunit tests your real plugins and theme on a private copy, then watches every plugin update.";
@@ -1279,39 +1319,39 @@ async function arrive() {
   }
 }
 $("bell").onclick = () => $("notifications").showModal();
-function menu(open) {
-  $("sidebar").classList.toggle("visible", open);
-  $("menu").setAttribute("aria-expanded", String(open));
-  $("overlay").hidden = !open;
-  if (open) $("home").focus();
-}
 if (typeof window !== "undefined") {
   // The same link can arrive in a tab where the board is already open.
   window.addEventListener("hashchange", () => {
     if (location.hash.startsWith("#connect=")) location.reload();
   });
-  window
-    .matchMedia("(max-width: 1000px)")
-    .addEventListener("change", () => menu(false));
+  // The detective keeps an eye on the pointer.
+  window.addEventListener("pointermove", (e) => {
+    if (selected) return;
+    const box = $("eyes").getBoundingClientRect();
+    const x = e.clientX - box.left - box.width / 2,
+      y = e.clientY - box.top;
+    const far = Math.max(Math.hypot(x, y), 1);
+    const reach = Math.min(far / 90, 1);
+    $("eyes").style.transform =
+      `translate(${((x / far) * 2.6 * reach).toFixed(2)}px, ${((y / far) * 1.6 * reach).toFixed(2)}px)`;
+  });
 }
-$("menu").onclick = () => menu($("overlay").hidden);
-$("overlay").onclick = () => menu(false);
-$("sidebar").onclick = (e) => {
-  if (e.target.closest("button")) menu(false);
-};
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && !$("overlay").hidden) {
-    menu(false);
-    $("menu").focus();
-  }
   if (
     (e.ctrlKey || e.metaKey) &&
     e.key.toLowerCase() === "k" &&
     !document.querySelector("dialog[open]")
   ) {
     e.preventDefault();
-    menu(false);
-    $("search").click();
+    $("history").click();
+  }
+  const at = e.target.closest?.('[role="tab"]');
+  const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+  if (at && step) {
+    const all = [...at.parentElement.children];
+    const next = all.at((all.indexOf(at) + step) % all.length);
+    next.click();
+    next.focus();
   }
 });
 $("backup").onclick = async () => {
@@ -1328,6 +1368,8 @@ $("backup").onclick = async () => {
     if (!response.ok || !data.id)
       throw Error(data.detail || "Could not start the backup.");
     selected = data.id;
+    tab = null;
+    enter();
   } catch (error) {
     $("backup-error").textContent = error.message;
     $("backup-error").hidden = false;
@@ -1341,7 +1383,7 @@ $("examples").onclick = (e) => {
 };
 $("open").onclick = () => {
   $("problem").textContent = "";
-  $("new").showModal();
+  moveTo(null);
   $("message").focus();
 };
 document.querySelectorAll("dialog").forEach((d) => {
@@ -1373,31 +1415,12 @@ function compare(failed, fixed) {
     `<small>Same cart, same data</small><h2>Broken and fixed, side by side</h2><div class="sidebyside">${clip(failed, "Failed", "fail")}${clip(fixed, "Passed", "pass")}</div>`;
   $("player").showModal();
 }
-// Swap the recording in place and mark its run, without redrawing the case.
-function show(control, n) {
-  const direction = control.getAttribute("aria-label");
-  const playing = control.dataset.play !== undefined;
-  const board = $("board");
-  for (const run of board.querySelectorAll(".run"))
-    if (Number(run.dataset.clip) === n)
-      run.setAttribute("aria-current", "true");
-    else run.removeAttribute("aria-current");
-  board.querySelector(".reel").outerHTML = evidence(current, n, playing);
-  const reel = board.querySelector(".reel");
-  if (control.matches(".paging button"))
-    reel
-      .querySelector('[aria-label="' + direction + '"]')
-      .focus({ preventScroll: true });
-  const { top, bottom } = reel.getBoundingClientRect();
-  if (top < 0 || bottom > window.innerHeight)
-    reel.scrollIntoView({ block: "center", behavior: "smooth" });
-}
 $("board").onclick = (e) => {
-  if (e.target.closest("#ask-case")?.id === "ask-case")
-    return $("assistant").click();
-  const control = e.target.closest("[data-clip],[data-play]");
-  const clip = control?.dataset.play ?? control?.dataset.clip;
-  if (clip !== undefined) return show(control, Number(clip));
+  const pick = e.target.closest("[data-tab]")?.dataset.tab;
+  if (pick) {
+    tab = pick;
+    return openTab(pick);
+  }
   const pair = e.target.closest("[data-compare]")?.dataset.compare;
   if (pair) return compare(...pair.split(",").map(Number));
   const b = e.target.closest("[data-run]");
@@ -1455,6 +1478,7 @@ $("board").onclick = (e) => {
 };
 $("complaint").onsubmit = async (e) => {
   e.preventDefault();
+  $("problem").textContent = "";
   $("submit").disabled = true;
   try {
     const r = await fetch("/api/cases?mine=" + (state.mine ? 1 : 0), {
@@ -1468,15 +1492,17 @@ $("complaint").onsubmit = async (e) => {
         typeof d.detail === "string" ? d.detail : "Please check the complaint.",
       );
     selected = d.id;
-    $("new").close();
+    tab = null;
+    enter();
     $("message").value = "";
     await refresh();
   } catch (error) {
     $("problem").textContent = error.message;
   } finally {
-    $("submit").disabled = false;
+    render();
   }
 };
+enter();
 if (hash.startsWith("connect=")) arrive().finally(refresh);
 else refresh();
 

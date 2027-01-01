@@ -218,7 +218,6 @@ test("verified and latest backup links identify their snapshot times", () => {
   }).board.innerHTML;
   assert.match(html, /folder\/555[^>]+>Verified backup · 28 Dec/);
   assert.match(html, /folder\/777[^>]+>Latest backup · 29 Dec/);
-  assert.match(html, /Lab-only checkouts/);
 });
 
 test("actual model and trial ids are shown in the repair review", () => {
@@ -421,18 +420,22 @@ test("archive filters case-insensitively, escapes complaints and handles empty r
 test("empty workspace hides history and avoids invented trial counts", () => {
   const page = board(null, { cases: [], health: { state: "No check yet" } });
   assert.equal(page.checks.hidden, true);
-  assert.equal(page.previous.hidden, true);
-  assert.match(page.board.innerHTML, /No cases yet/);
-  assert.doesNotMatch(page.board.innerHTML, /Passed/);
+  assert.equal(page.latest.hidden, true);
+  assert.equal(page.condition.textContent, "Ready for the first check");
+  assert.equal(page.verified.textContent, "");
+  assert.equal(page.board.innerHTML, "");
 });
 
-test("a report without recordings omits the player and keeps notes collapsible", () => {
+test("a report without recordings omits the player and opens on its notes", () => {
   const c = sample();
   c.runs = [{ n: 1, outcome: "unavailable", config: "Latest" }];
   const html = board(c).board.innerHTML;
   assert.doesNotMatch(html, /class="reel"|class="score"/);
   assert.match(html, /No checkout attempted/);
-  assert.match(html, /<details class="notes record" open><summary>/);
+  assert.match(
+    html,
+    /role="tabpanel" id="panel-notes" aria-labelledby="tab-notes">/,
+  );
 });
 test("case video opens on the latest failure and offers the verified clip separately", () => {
   const c = sample();
@@ -452,8 +455,12 @@ test("case video opens on the latest failure and offers the verified clip separa
   );
   const html = board(c).board.innerHTML;
   assert.match(html, /class="sheet finding"/);
-  assert.match(html, /class="poster" data-play="2"/);
-  assert.match(html, /data-play="4">Watch fix in lab/);
+  const clips = [...html.matchAll(/class="poster" data-run="(\d)"/g)];
+  assert.deepEqual(
+    clips.map((m) => m[1]),
+    ["2", "4"],
+  );
+  assert.match(html, /class="stamp fail">Broken<.*class="stamp pass">Fixed</s);
   const steps = [...html.matchAll(/<li class="(\w+)"><h3>(.*?)<\/h3>/g)];
   assert.deepEqual(
     steps.map(([, tone, name]) => [tone, name]),
@@ -463,7 +470,6 @@ test("case video opens on the latest failure and offers the verified clip separa
       ["pass", "Without Any"],
     ],
   );
-  assert.match(html, /data-clip="3" aria-label="Next clip"/);
   assert.match(html, /3 of 5 runs passed/);
 });
 
@@ -505,7 +511,7 @@ test("suspect cards show rank, motive and alibi and escape plugin text", () => {
   const html = board(lineup(["guilty", "cleared", "cleared"])).board.innerHTML;
   assert.match(html, /touches &lt;coupon&gt; rules/);
   assert.match(html, /Alibi: undoing it was not needed/);
-  assert.doesNotMatch(html, /<img>|Prime suspect/);
+  assert.doesNotMatch(html, /<img>|prime suspect/);
   const live = board(
     lineup(["pending", "testing"], {
       verdict: null,
@@ -515,7 +521,7 @@ test("suspect cards show rank, motive and alibi and escape plugin text", () => {
   assert.match(live, /Trying checkout: Without SEO Notes · 1 of 2/);
   assert.match(live, /Questioning/);
   assert.ok(live.indexOf("SEO Notes</h3>") < live.indexOf("Guest Offers</h3>"));
-  assert.match(live, /Prime suspect/);
+  assert.match(live, /prime suspect/);
 });
 test("answers from store data never blame a plugin", () => {
   const cards = lineup(["unproven"]).cards;
@@ -565,7 +571,7 @@ test("failure and fix play side by side", () => {
     },
   ]) {
     const html = board({ ...c, ...change }).board.innerHTML;
-    assert.doesNotMatch(html, /Watch fix in lab|Side by side|data-compare=/);
+    assert.doesNotMatch(html, />Fixed<|data-compare=/);
   }
 });
 
@@ -592,12 +598,49 @@ test("the verdict is explained in plain words without hiding the exact finding",
   assert.doesNotMatch(html, /Both orders went through/);
   assert.match(html, /<p>Only one run finished/);
 });
-test("lists show what happened and when, and mark the open case", () => {
-  const page = board(lineup(["guilty"], { started: 0 }));
-  assert.match(page.recent.innerHTML, /Guest Offers did it<small>01 Jan,/);
+test("home shows one status, the latest case and nothing else", () => {
+  const page = board(lineup(["guilty"]), {
+    health: {
+      state: "Checkout failed",
+      alert: "unit",
+      last_pass: "2026-12-30T20:45:00Z",
+    },
+  });
+  assert.equal(page.front.hidden, false);
+  assert.equal(page.board.hidden, true);
+  assert.equal(page.condition.textContent, "Checkout is broken");
+  assert.equal(page.verified.textContent, "last passed 31 Dec, 02:15 am");
+  assert.equal(page["latest-label"].textContent, "Guest Offers did it");
+  assert.equal(page.complaint.hidden, false);
   page.filter.value = "";
   page.filter.oninput();
   assert.match(page.files.innerHTML, /<b>Guest Offers did it<\/b>/);
+  const busy = board(
+    { ...sample(), verdict: null, stage: "Creating a store backup in Box" },
+    { busy: true },
+  );
+  assert.equal(busy.complaint.hidden, true);
+  assert.equal(busy.follow.hidden, false);
+  const fresh = board(null, {
+    cases: [],
+    mine: true,
+    store: { state: "waiting" },
+  });
+  assert.equal(fresh.condition.textContent, "Waiting for your shop");
+  assert.equal(fresh.follow.textContent, "Open store setup");
+  // Another shop's private check occupies the lab but is never shown.
+  const other = board(sample(), { busy: true });
+  assert.equal(other.follow.hidden, true);
+  assert.match(other.fresh.textContent, /busy with another shop/);
+});
+test("a case opens one panel at a time", () => {
+  const c = lineup(["guilty", "cleared"]);
+  c.runs = [{ n: 1, attempt: 1, config: "Latest", outcome: "pass" }];
+  const html = board(c).board.innerHTML;
+  const panels = html.match(/role="tabpanel"[^>]*>/g);
+  assert.equal(panels.length, html.match(/role="tab"/g).length);
+  assert.equal(panels.filter((p) => !p.includes(" hidden")).length, 1);
+  assert.match(html, /id="tab-watch"[^>]+aria-selected="true"/);
 });
 test("notes show dates instead of internal copy names", () => {
   const c = sample();
