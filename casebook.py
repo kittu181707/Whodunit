@@ -12,7 +12,7 @@ from contextlib import contextmanager
 from capture import capture
 from detective import MAX_ATTEMPTS, investigate
 from engine import HOME, TooLarge, reset, trial
-from gateway import Box, sha
+from gateway import Box, GatewayError, sha
 from planner import Planner
 from scope import preflight
 from snapshots import checkout_record, diff, read_pair, unsupported_changes
@@ -373,6 +373,28 @@ def execute(
         return case
 
 
+def shelve():
+    """Start the board again. Nothing is deleted and verified backups keep counting."""
+    with exclusive():
+        label = stamp().strftime("%Y%m%dT%H%M%SZ")
+        target = HOME.parent / "shelved" / label
+        moved = 0
+        for path in sorted(HOME.glob("*/report.json")):
+            # A connected shop owns its cases and removes them by disconnecting.
+            if json.loads(path.read_text(encoding="utf-8")).get("workspace"):
+                continue
+            target.mkdir(parents=True, exist_ok=True, mode=0o700)
+            path.parent.rename(target / path.parent.name)
+            moved += 1
+        print(f"Moved {moved} cases to {target}" if moved else "No cases to move.")
+        try:
+            box = Box()
+            box.rename(box.folder("Solved"), "Solved until " + label)
+            print("Past convictions are set aside in Box.")
+        except (GatewayError, OSError, ValueError) as exc:
+            print("Box kept the past convictions:", exc)
+
+
 if __name__ == "__main__":
     os.umask(0o077)
     p = argparse.ArgumentParser()
@@ -381,8 +403,11 @@ if __name__ == "__main__":
     a.add_argument("--complaint")
     a.add_argument("--backup", action="store_true")
     a.add_argument("--refile")
+    a.add_argument("--shelve", action="store_true")
     args = p.parse_args()
-    if args.refile:
+    if args.shelve:
+        shelve()
+    elif args.refile:
         import re
 
         if not re.fullmatch(r"\d{8}T\d{6}Z-[0-9a-f]{4}", args.refile):

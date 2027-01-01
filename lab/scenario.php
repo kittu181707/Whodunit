@@ -16,6 +16,9 @@ foreach (array_reverse($scenario['products']) as $row) {
     $item->set_status('publish');
     $item->save();
 }
+if ('classic' === ($scenario['checkout'] ?? '')) {
+    wp_update_post(['ID' => wc_get_page_id('checkout'), 'post_content' => '[woocommerce_checkout]']);
+}
 foreach ($scenario['offers'] as $i=>$row) {
     $c = new WC_Coupon();
     $c->set_code('lab-'.substr(hash('sha256', wp_json_encode([$i,$row])),0,12));

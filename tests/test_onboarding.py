@@ -8,7 +8,7 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from test_verified_backups import MemoryBox, browser
 
@@ -130,6 +130,33 @@ class Intake(unittest.TestCase):
         ]:
             with self.subTest(change), self.assertRaises(ValueError):
                 onboarding.validate(scenario(files()) | change)
+
+    def test_child_theme_needs_its_parent(self):
+        members = files() | {
+            "wp-content/themes/plain/style.css": b"/* Template: base */",
+            "wp-content/themes/base/style.css": b"body{}",
+        }
+        s = scenario(members, template="base", checkout="classic")
+        self.assertEqual(onboarding.validate(s), ORIGIN)
+        onboarding.validate_content(s, packed(members))
+        for change in [{"template": "other"}, {"template": "../x"}, {"checkout": "x"}]:
+            with self.subTest(change), self.assertRaises(ValueError):
+                onboarding.validate(s | change)
+        del members["wp-content/themes/base/style.css"]
+        with self.assertRaises(ValueError):
+            onboarding.validate_content(s, packed(members))
+
+    def test_lab_uses_the_checkout_the_shop_uses(self):
+        ShopBox.shared = MemoryBox()
+        box = ShopBox("a")
+        for kind in ("classic", "block", None):
+            s = scenario(files(), **({"checkout": kind} if kind else {}))
+            _, current = read_pair(box, onboarding.upload(box, s, packed(files())))
+            with zipfile.ZipFile(
+                io.BytesIO(bundle(current, current, [], "checkout"))
+            ) as z:
+                config = json.loads(z.read("config.json"))
+            self.assertIs(config["classic"], kind == "classic")
 
     def test_files_must_match_their_fingerprints(self):
         with self.assertRaisesRegex(ValueError, "changed while"):
@@ -272,6 +299,22 @@ class Connected(unittest.TestCase):
         with zipfile.ZipFile(io.BytesIO(earlier.content)) as z:
             self.assertEqual(z.read("checkout/main.php"), b"first1")
             self.assertEqual(z.namelist(), ["checkout/main.php"])
+
+    def test_clearing_the_board_keeps_connected_shops_and_deletes_nothing(self):
+        page, token = self.connect()
+        self.send(token, copy())
+        demo = self.home / "20260101T000000Z-abcd"
+        demo.mkdir()
+        (demo / "report.json").write_text(json.dumps({"id": demo.name}))
+        box = Mock()
+        with patch.object(casebook, "Box", return_value=box), patch("builtins.print"):
+            casebook.shelve()
+        (kept,) = (self.home.parent / "shelved").glob("*/*/report.json")
+        self.assertEqual(kept.parent.name, demo.name)
+        self.assertFalse(demo.exists())
+        self.assertEqual(len(self.mine(page)["cases"]), 1)
+        box.folder.assert_called_once_with("Solved")
+        box.remove.assert_not_called()
 
     def test_unchanged_shop_is_checked_twice_not_four_times(self):
         page, token = self.connect()

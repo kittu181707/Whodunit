@@ -47,21 +47,28 @@ def main():
                 shutil.rmtree(path)
             else:
                 path.unlink()
-    theme_dir = SITE / "wp-content/themes" / next(iter(cfg["theme"]))
-    if (
-        theme_dir.exists()
-        and theme_dir.relative_to(SITE).as_posix() not in cfg["reuse"]
-    ):
-        if theme_dir.is_symlink():
-            raise ValueError("Unexpected theme link")
-        shutil.rmtree(theme_dir)
+    scenario = (
+        json.loads((HERE / "scenario.json").read_text())
+        if cfg.get("scenario")
+        else None
+    )
+    (theme,) = cfg["theme"]
+    # A child theme brings its parent.
+    template = scenario.get("template", theme) if scenario else theme
+    for name in {theme, template}:
+        theme_dir = SITE / "wp-content/themes" / name
+        if (
+            theme_dir.exists()
+            and theme_dir.relative_to(SITE).as_posix() not in cfg["reuse"]
+        ):
+            if theme_dir.is_symlink():
+                raise ValueError("Unexpected theme link")
+            shutil.rmtree(theme_dir)
     with zipfile.ZipFile(HERE / "files.zip") as z:
         z.extractall(SITE)
-    if cfg.get("scenario"):
-        scenario = json.loads((HERE / "scenario.json").read_text())
-        theme = next(iter(cfg["theme"]))
+    if scenario:
         wp("option", "update", "stylesheet", theme)
-        wp("option", "update", "template", theme)
+        wp("option", "update", "template", template)
         wp(
             "option",
             "update",

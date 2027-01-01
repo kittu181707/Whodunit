@@ -363,6 +363,7 @@ def bundle(snapshot, good, swap, kind, baseline=None, installed=None, wanted=Non
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         if snapshot.m.get("scenario"):
             cfg["scenario"] = True
+            cfg["classic"] = snapshot.scenario.get("checkout") == "classic"
             z.writestr("scenario.json", json.dumps(snapshot.scenario))
             z.write(ROOT / "lab" / "scenario.php", "scenario.php")
         else:

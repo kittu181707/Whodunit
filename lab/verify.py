@@ -3,6 +3,7 @@
 import json
 import re
 import subprocess
+from contextlib import suppress
 from pathlib import Path
 
 from measure import BASE, checked_choice, checked_totals, observe
@@ -54,7 +55,75 @@ def guest(page, shipping):
     page.wait_for_load_state("networkidle")
 
 
-def checkout(page, choice, expected, result):
+class Block:
+    """WooCommerce's checkout block."""
+
+    email = "#email"
+    name = ".wc-block-components-product-name"
+    total = ".wc-block-components-totals-footer-item .wc-block-components-totals-item__value"
+    guest = staticmethod(guest)
+
+    @staticmethod
+    def coupon(page, code):
+        page.get_by_text(re.compile("^Add coupons?$", re.IGNORECASE)).first.click()
+        page.locator(".wc-block-components-totals-coupon input").first.fill(code)
+        page.get_by_role("button", name="Apply", exact=True).click()
+        pattern = re.compile("^" + re.escape(code) + "$", re.IGNORECASE)
+        expect(page.get_by_text(pattern).first).to_be_visible(timeout=12000)
+        page.wait_for_load_state("networkidle")
+
+    @staticmethod
+    def order(page):
+        button = re.compile("^Place order$", re.IGNORECASE)
+        page.get_by_role("button", name=button).click()
+
+
+class Classic:
+    """The [woocommerce_checkout] page that most older shops and page builders use."""
+
+    email = "#billing_email"
+    name = ".woocommerce-checkout-review-order-table td.product-name"
+    total = ".order-total .woocommerce-Price-amount"
+
+    @staticmethod
+    def settled(page):
+        # WooCommerce covers the order with an overlay while it recalculates.
+        page.wait_for_load_state("networkidle")
+        expect(page.locator(".blockUI.blockOverlay")).to_have_count(0)
+
+    @classmethod
+    def guest(cls, page, shipping):
+        page.locator("#billing_country").select_option("US", force=True)
+        page.locator("#billing_state").select_option("CA", force=True)
+        for field, value in GUEST.items():
+            page.locator("#billing_" + field).fill(value)
+        phone = page.locator("#billing_phone")
+        if phone.count():
+            phone.fill("5105550100")
+        page.locator("#billing_postcode").press("Tab")
+        cls.settled(page)
+        expect(page.locator("label[for=payment_method_cod]")).to_be_visible()
+        # A single payment method has no visible choice.
+        cod = page.locator("#payment_method_cod")
+        if cod.is_visible():
+            cod.check()
+        expect(cod).to_be_checked()
+        cls.settled(page)
+
+    @classmethod
+    def coupon(cls, page, code):
+        page.locator(".showcoupon").first.click()
+        page.locator("#coupon_code").first.fill(code)
+        page.locator("button[name=apply_coupon]").first.click()
+        expect(page.locator(".cart-discount").first).to_be_visible(timeout=12000)
+        cls.settled(page)
+
+    @staticmethod
+    def order(page):
+        page.locator("#place_order").click()
+
+
+def checkout(page, choice, expected, result, form=Block):
     values = result["totals"]
 
     def done():
@@ -65,18 +134,14 @@ def checkout(page, choice, expected, result):
     assert r and r.ok
     r = page.goto(choice["checkout"], wait_until="domcontentloaded")
     assert r and r.ok
-    expect(page.locator("#email")).to_be_visible(timeout=18000)
-    expect(page.locator(".wc-block-components-product-name").first).to_contain_text(
-        choice["name"]
-    )
-    footer = page.locator(
-        ".wc-block-components-totals-footer-item .wc-block-components-totals-item__value"
-    ).last
+    expect(page.locator(form.email)).to_be_visible(timeout=18000)
+    expect(page.locator(form.name).first).to_contain_text(choice["name"])
+    footer = page.locator(form.total).last
     expect(footer).to_be_visible()
     done()
 
     result["step"] = "Guest details"
-    guest(page, choice["shipping"])
+    form.guest(page, choice["shipping"])
     done()
 
     result["step"] = "Check cart total"
@@ -85,14 +150,7 @@ def checkout(page, choice, expected, result):
 
     if choice["coupon"]:
         result["step"] = "Apply coupon"
-        page.get_by_text(re.compile("^Add coupons?$", re.IGNORECASE)).first.click()
-        page.locator(".wc-block-components-totals-coupon input").first.fill(
-            choice["coupon"]
-        )
-        page.get_by_role("button", name="Apply", exact=True).click()
-        pattern = re.compile("^" + re.escape(choice["coupon"]) + "$", re.IGNORECASE)
-        expect(page.get_by_text(pattern).first).to_be_visible(timeout=12000)
-        page.wait_for_load_state("networkidle")
+        form.coupon(page, choice["coupon"])
         done()
 
     result["step"] = "Check total"
@@ -103,12 +161,9 @@ def checkout(page, choice, expected, result):
     done()
 
     result["step"] = "Place order"
-    page.get_by_role("button", name=re.compile("^Place order$", re.IGNORECASE)).click()
-    expect(
-        page.get_by_text(
-            re.compile("your order has been received", re.IGNORECASE)
-        ).first
-    ).to_be_visible(timeout=20000)
+    form.order(page)
+    received = re.compile("your order has been received", re.IGNORECASE)
+    expect(page.get_by_text(received).first).to_be_visible(timeout=20000)
     assert "order-received" in page.url
     # The line-item price can equal an expected amount even when the order total is wrong.
     rows = page.locator("table tfoot tr")
@@ -124,6 +179,9 @@ def checkout(page, choice, expected, result):
         observe(values, "discount", receipt("Discount"), expected)
     checked_totals(choice, values)
     done()
+    # Some themes open with a tall photo. Show the order instead.
+    with suppress(Error):
+        page.get_by_text(received).first.scroll_into_view_if_needed(timeout=2000)
 
 
 def verify(config):
@@ -180,7 +238,8 @@ def verify(config):
             ),
         )
         try:
-            checkout(page, choice, expected, result)
+            form = Classic if config.get("classic") else Block
+            checkout(page, choice, expected, result, form)
             result["outcome"] = "pass"
         except (AssertionError, Error, ValueError) as e:
             result["outcome"] = "fail"

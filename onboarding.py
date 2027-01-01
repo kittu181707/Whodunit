@@ -30,6 +30,8 @@ FIELDS = {
     "currency",
     "software",
 }
+# Sent since plugin version 2.1. Older connected shops leave them out.
+OPTIONAL = {"template", "checkout"}
 
 
 def check(condition, message):
@@ -37,9 +39,22 @@ def check(condition, message):
         raise ValueError(message)
 
 
+def themes(s):
+    """The active theme, and the parent that a child theme is built on."""
+    (theme,) = s["theme"]
+    return {theme, s.get("template", theme)}
+
+
+def expected(s):
+    return {"plugins/" + k for k in s["plugins"]} | {"themes/" + k for k in themes(s)}
+
+
 def validate(s, now=None):
     check(
-        isinstance(s, dict) and set(s) == FIELDS and s["format"] == 3,
+        isinstance(s, dict)
+        and FIELDS <= set(s) <= FIELDS | OPTIONAL
+        and s["format"] == 3
+        and s.get("checkout", "block") in ("block", "classic"),
         "Update the Whodunit plugin and send the copy again.",
     )
     check(
@@ -66,11 +81,15 @@ def validate(s, now=None):
         and 1 <= len(s["plugins"]) <= 64,
         "Check software inventory",
     )
+    check(
+        isinstance(s.get("template", ""), str)
+        and re.fullmatch(SLUG, s.get("template", "parent")),
+        "Bad parent theme name",
+    )
     proof = s["software"]
     check(
         isinstance(proof, dict)
-        and set(proof)
-        == {"plugins/" + k for k in s["plugins"]} | {"themes/" + k for k in s["theme"]}
+        and set(proof) == expected(s)
         and all(
             isinstance(v, str) and re.fullmatch("[0-9a-f]{64}", v)
             for v in proof.values()
@@ -130,7 +149,7 @@ def validate(s, now=None):
 
 def validate_content(s, content):
     members = unpack(content)
-    for name, expected in s["software"].items():
+    for name, digest in s["software"].items():
         prefix = "wp-content/" + name + "/"
         measured = tree_digest(
             sorted(
@@ -140,21 +159,17 @@ def validate_content(s, content):
             )
         )
         check(
-            measured == expected,
+            measured == digest,
             "The files changed while they were copied. Send it again: " + name,
         )
     roots = {k.split("/")[1] + "/" + k.split("/")[2] for k in members}
-    check(
-        roots
-        == {"plugins/" + k for k in s["plugins"]} | {"themes/" + k for k in s["theme"]},
-        "Unexpected source package",
-    )
+    check(roots == expected(s), "Unexpected source package")
     check(
         all("wp-content/plugins/" + entry in members for entry in s["active"]),
         "Missing plugin entry",
     )
     check(
-        "wp-content/themes/" + next(iter(s["theme"])) + "/style.css" in members,
+        all(f"wp-content/themes/{t}/style.css" in members for t in themes(s)),
         "Missing theme",
     )
 

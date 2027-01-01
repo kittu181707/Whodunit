@@ -171,6 +171,16 @@ class Box:
             raise ValueError("Short upload")
         return number(entry["id"])
 
+    def rename(self, folder, name):
+        request(
+            f"{self.root}/2.0/folders/{number(folder)}",
+            json.dumps({"name": name}).encode(),
+            "application/json",
+            2_000_000,
+            0,
+            "PUT",
+        )
+
     def remove(self, folder):
         """Delete one folder and everything in it. Sent once, never repeated."""
         request(

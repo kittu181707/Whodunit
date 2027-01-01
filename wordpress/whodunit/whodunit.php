@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Whodunit
  * Description: Checks that customers can still buy after every plugin update, on a private copy of your shop.
- * Version: 2.0.0
+ * Version: 2.1.0
  * Requires PHP: 7.4
  */
 defined('ABSPATH') || exit;
@@ -44,7 +44,6 @@ function whodunit_text($value, $limit) {
 function whodunit_scenario() {
     if (!function_exists('wc_get_products')) throw new RuntimeException('Activate WooCommerce first.');
     if (is_multisite()) throw new RuntimeException('Multisite networks are not supported yet.');
-    if (is_child_theme()) throw new RuntimeException('Child themes are not supported yet.');
     require_once ABSPATH . 'wp-admin/includes/plugin.php';
     $plugins = $active = $proof = [];
     foreach (get_plugins() as $entry => $info) {
@@ -57,20 +56,26 @@ function whodunit_scenario() {
         $active[] = $entry;
         $proof['plugins/' . $slug] = whodunit_tree(WP_PLUGIN_DIR . '/' . $slug);
     }
-    $proof['themes/' . get_stylesheet()] = whodunit_tree(get_stylesheet_directory());
+    // A child theme needs its parent.
+    foreach (array_unique([get_stylesheet(), get_template()]) as $theme) $proof['themes/' . $theme] = whodunit_tree(get_theme_root($theme) . '/' . $theme);
 
     $products = [];
-    $ids = wc_get_products(['type' => 'simple', 'status' => 'publish', 'return' => 'ids', 'limit' => 200, 'orderby' => 'ID', 'order' => 'DESC']);
+    // A size or color is sold like a simple product of the same price. Simple products come first.
+    $ids = [];
+    foreach (['simple', 'variation'] as $type) {
+        $ids = array_merge($ids, wc_get_products(['type' => $type, 'status' => 'publish', 'return' => 'ids', 'limit' => 200, 'orderby' => 'ID', 'order' => 'DESC']));
+    }
     foreach ($ids as $id) {
         $p = wc_get_product($id);
         $name = $p ? whodunit_text($p->get_name(), 200) : '';
-        if ('' === $name || !$p->is_purchasable() || !$p->is_in_stock() || !$p->is_visible()
-            || get_post_field('post_password', $id) !== '' || $p->get_min_purchase_quantity() > 1
+        $listed = $p && $p->is_type('variation') ? wc_get_product($p->get_parent_id()) : $p;
+        if ('' === $name || !$listed || 'publish' !== $listed->get_status() || !$p->is_purchasable() || !$p->is_in_stock() || !$listed->is_visible()
+            || get_post_field('post_password', $listed->get_id()) !== '' || $p->get_min_purchase_quantity() > 1
             || (float) $p->get_price() <= 0) continue;
         $products[] = ['name' => $name, 'price' => wc_format_decimal($p->get_price()), 'virtual' => $p->is_virtual()];
         if (count($products) >= 20) break;
     }
-    if (!$products) throw new RuntimeException('Add a simple product that is published, priced and in stock.');
+    if (!$products) throw new RuntimeException('Add a product that is published, priced and in stock.');
 
     $offers = [];
     foreach (wc_coupons_enabled() ? get_posts(['post_type' => 'shop_coupon', 'post_status' => 'publish', 'numberposts' => 200, 'fields' => 'ids']) : [] as $id) {
@@ -87,7 +92,11 @@ function whodunit_scenario() {
         $offers[] = ['kind' => $c->get_discount_type(), 'amount' => wc_format_decimal($c->get_amount())];
         if (count($offers) >= 10) break;
     }
+    // Anything except the checkout block runs on WooCommerce's classic checkout.
+    $page = wc_get_page_id('checkout');
+    $classic = $page > 0 && !has_block('woocommerce/checkout', $page);
     return [
+        'template' => get_template(), 'checkout' => $classic ? 'classic' : 'block',
         'format' => 3, 'software' => $proof, 'origin' => trailingslashit(strtolower(home_url())),
         'name' => whodunit_text(get_bloginfo('name'), 180) ?: 'My shop', 'timestamp' => gmdate('c'),
         'wordpress' => get_bloginfo('version'), 'php' => PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION . '.' . PHP_RELEASE_VERSION,
@@ -98,7 +107,7 @@ function whodunit_scenario() {
 
 /** Two copies with the same fingerprint would give the same result. */
 function whodunit_fingerprint($s) {
-    return hash('sha256', wp_json_encode([$s['software'], $s['active'], $s['currency'], $s['products'], $s['offers']]));
+    return hash('sha256', wp_json_encode([$s['software'], $s['active'], $s['currency'], $s['products'], $s['offers'], $s['checkout']]));
 }
 
 function whodunit_link() {
@@ -141,7 +150,8 @@ function whodunit_send($reason, $complaint = '') {
         $zip->addFromString('request.json', wp_json_encode(['reason' => $reason, 'complaint' => $complaint]));
         $zip->addFromString('scenario.json', wp_json_encode($s));
         foreach (array_keys($s['software']) as $name) {
-            $root = 0 === strpos($name, 'plugins/') ? WP_PLUGIN_DIR . '/' . substr($name, 8) : get_stylesheet_directory();
+            $slug = basename($name);
+            $root = (0 === strpos($name, 'plugins/') ? WP_PLUGIN_DIR : get_theme_root($slug)) . '/' . $slug;
             foreach (whodunit_files($root) as $inner => $path) $zip->addFile($path, 'wp-content/' . $name . '/' . $inner);
         }
         if (!$zip->close()) throw new RuntimeException('Unable to pack the plugin files.');

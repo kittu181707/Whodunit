@@ -57,7 +57,7 @@ To run investigations you need three Sprites and a Box account. Follow the [setu
 - **Handles** checkout and coupon failures caused by a plugin update, a new plugin, a silent file change, or two plugins that clash.
 - **Says so and stops** when the cause is something else or results are flaky. It names WordPress, PHP and theme changes but can't undo them.
 - **Doesn't cover** real payment gateways, other kinds of websites, or problems outside buying.
-- **Tests connected shops without their settings.** The copy has your real plugins and theme but not your database, so a fault that depends on plugin settings can be missed. Child themes and multisite are not supported yet.
+- **Tests connected shops without their settings.** The copy has your real plugins and theme but not your database, so a fault that depends on plugin settings can be missed. Sizes and colors are tested as simple products of the same price. Multisite, subscriptions-only shops and software above 36 MB are not supported.
 - **Is a demo**, tested with fictional customers and cash on delivery. A repair needs the owner's explicit approval.
 
 More: [setup and behavior](docs/setup.md) · [operator guide](docs/operator.md) · [measurements and limits](ENGINEERING.md) · [evidence](docs/evidence)
