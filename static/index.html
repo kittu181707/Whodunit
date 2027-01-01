@@ -6,44 +6,16 @@
     <title>Whodunit · Checkout detective</title>
     <link rel="stylesheet" href="/static/base.css" />
     <link rel="stylesheet" href="/static/board.css" />
-    <link rel="stylesheet" href="/static/detective.css" />
     <link rel="icon" type="image/svg+xml" href="/static/mark.svg" />
     <script defer src="/static/board.js"></script>
   </head>
   <body>
-    <header class="top">
-      <button
-        id="menu"
-        aria-label="Open navigation"
-        aria-controls="sidebar"
-        aria-expanded="false"
-      >
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M3 6h18M3 12h18M3 18h18" />
-        </svg>
-      </button>
+    <a class="skip" href="#board">Skip to the latest case</a>
+    <button id="overlay" hidden aria-label="Close navigation"></button>
+    <nav id="sidebar" aria-label="Workspace">
       <a class="brand" href="/"
         ><img src="/static/mark.svg" alt="" />Whodunit</a
       >
-      <button id="search" aria-label="Search case files">
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path
-            d="M16 16l5 5M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0"
-          /></svg
-        ><span>Search case files</span><kbd>Ctrl K</kbd>
-      </button>
-      <div class="account">
-        <button id="bell" aria-label="Checkout alerts">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path
-              d="M5 10a7 7 0 0 1 14 0c0 5 2 5 2 7H3c0-2 2-2 2-7M10 20q2 3 4 0"
-            />
-          </svg></button
-        ><span id="avatar">W</span><span id="store">WooCommerce store</span>
-      </div>
-    </header>
-    <button id="overlay" hidden aria-label="Close navigation"></button>
-    <nav id="sidebar" aria-label="Workspace">
       <div id="shops" role="group" aria-label="Shop" hidden>
         <button data-mine="1">My shop</button
         ><button data-mine="">Demo shop</button>
@@ -65,11 +37,11 @@
       <button id="patrol" disabled>
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="M21 13.2A9 9 0 1 1 10.8 3 7.7 7.7 0 0 0 21 13.2Z" /></svg
-        >Night patrol
+        >Nightly check
       </button>
       <button id="assistant">
         <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M10 4q1 8 9 9-8 1-9 9-1-8-9-9 8-1 9-9ZM19 2v6m-3-3h6" /></svg
+          <path d="M4 5h16v11H9l-5 4zM8 9h8M8 12h5" /></svg
         >Ask Whodunit
       </button>
       <div id="previous">
@@ -77,6 +49,9 @@
         <div id="recent"></div>
       </div>
       <div class="navbottom">
+        <p id="invite">
+          Running a WooCommerce shop? Whodunit can watch yours too.
+        </p>
         <button id="settings">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path
@@ -86,51 +61,63 @@
         </button>
       </div>
     </nav>
+    <header class="top">
+      <button
+        id="menu"
+        aria-label="Open navigation"
+        aria-controls="sidebar"
+        aria-expanded="false"
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M3 6h18M3 12h18M3 18h18" />
+        </svg>
+      </button>
+      <span id="avatar" aria-hidden="true">W</span>
+      <h1 id="page-title">Overview</h1>
+      <span id="store" hidden>WooCommerce store</span>
+      <div class="actions">
+        <button id="search" aria-label="Search case files">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              d="M16 16l5 5M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0"
+            /></svg
+          ><span>Search cases</span><kbd>Ctrl K</kbd>
+        </button>
+        <button id="bell" aria-label="Checkout alerts">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              d="M5 10a7 7 0 0 1 14 0c0 5 2 5 2 7H3c0-2 2-2 2-7M10 20q2 3 4 0"
+            />
+          </svg>
+        </button>
+        <button id="backup" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              d="M4 12a8 8 0 0 1 14-5l2 2M20 4v5h-5M20 12a8 8 0 0 1-14 5l-2-2M4 20v-5h5"
+            /></svg
+          ><span id="backup-label">Check now</span>
+        </button>
+        <button class="dark" id="open">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M5 12h14M12 5v14" /></svg
+          >New case
+        </button>
+      </div>
+    </header>
     <main>
       <div class="wrap">
-        <div class="toolbar">
-          <h1 id="page-title">Overview</h1>
-          <div class="actions">
-            <button id="backup" disabled>
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path
-                  d="M6 18a5 5 0 0 1 0-10 7 7 0 0 1 13 1 4.5 4.5 0 0 1 0 9M12 21V9m-4 4 4-4 4 4"
-                /></svg
-              ><span id="backup-label">Back up and check now</span>
-            </button>
-            <button class="dark" id="open">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M5 12h14M12 5v14" /></svg
-              >New case
-            </button>
-          </div>
-        </div>
         <p role="alert" id="backup-error" hidden></p>
-        <section id="health" hidden aria-label="Connected store health">
+        <section id="health" hidden aria-label="Store health">
           <div>
-            <h2>
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M2 12h5l3-9 4 18 3-9h5" /></svg
-              >Latest store status
-            </h2>
+            <h2>Right now</h2>
             <strong id="condition"></strong>
           </div>
           <div>
-            <h2>
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path
-                  d="M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 7v5l3 2"
-                /></svg
-              >Last verified pass
-            </h2>
+            <h2>Last time checkout passed</h2>
             <strong id="verified"></strong>
           </div>
           <div id="checks">
-            <h2>
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M4 19V9m5 10V4m6 15v-7m5 7V6" /></svg
-              >Recent checkout runs
-            </h2>
+            <h2>Recent checks, newest on the right</h2>
             <div id="bars"></div>
           </div>
         </section>
@@ -160,7 +147,7 @@
         and that shop’s WordPress admin can open its cases.
       </p>
     </dialog>
-    <dialog id="tools">
+    <dialog id="tools" class="sheetside">
       <button class="x" aria-label="Close">×</button>
       <h2>Ask Whodunit</h2>
       <p id="context"></p>
@@ -178,7 +165,7 @@
           required
           placeholder="https://… or What changed?"
         />
-        <button class="dark" type="submit" id="ask">Ask Whodunit</button>
+        <button class="dark" type="submit" id="ask">Ask</button>
       </form>
       <p id="answer" role="status">
         Only the connected store can run lab tests. Other HTTPS links get one
@@ -187,8 +174,7 @@
     </dialog>
     <dialog id="new">
       <form id="complaint">
-        <button class="x" type="button" aria-label="Close">×</button
-        ><small>New investigation</small>
+        <button class="x" type="button" aria-label="Close">×</button>
         <h2>What went wrong?</h2>
         <p>
           Say it in your own words. Name the coupon or product if you know it.
@@ -215,13 +201,12 @@
         </p>
         <p role="alert" id="problem"></p>
         <button type="submit" class="dark" id="submit">
-          Start investigation →
+          Start investigation
         </button>
       </form>
     </dialog>
-    <dialog id="drawer">
-      <button class="x" aria-label="Close">×</button
-      ><small>Private archive</small>
+    <dialog id="drawer" class="sheetside">
+      <button class="x" aria-label="Close">×</button>
       <h2>Case files</h2>
       <input
         id="filter"

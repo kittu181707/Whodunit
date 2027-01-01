@@ -171,7 +171,14 @@ function whodunit_send($reason, $complaint = '') {
 
 function whodunit_background($reason) {
     if (!whodunit_link()) return;
-    try { whodunit_send($reason); }
+    try {
+        if ('daily' === $reason) {
+            // A check can be cut short on the other side. Send the same copy again.
+            $s = json_decode(whodunit_call('/api/store/status', ['timeout' => 20]), true);
+            if ('problem' === ($s['state'] ?? '') || 'Interrupted' === ($s['case']['stage'] ?? '')) delete_option('whodunit_sent');
+        }
+        whodunit_send($reason);
+    }
     catch (Throwable $e) {
         update_option('whodunit_error', $e instanceof RuntimeException ? $e->getMessage() : 'Unexpected error: ' . $e->getMessage(), false);
     }

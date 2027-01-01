@@ -12,7 +12,7 @@ The short version is in the [README](../README.md). Measurements are in the [eng
 
 The store sends a SQL dump, a ZIP of plugins and active theme, then a manifest with versions, active plugins, hashes and schema observations to Box. The agent takes the latest complete backup and uses the plugin files from the newest backup that passed checkout twice. It checks file sizes and hashes, rejects unsafe ZIP entries and sends a compressed bundle via the native execution grant. The lab independently checks content hashes before reusing any checkpoint plugin or theme directory. It loads the database and checks runtime versions, plugin versions and activation before visiting the loopback checkout. Every attempt starts with a fresh disk restore. Recordings, screenshots and PHP errors leave the lab before the next restore.
 
-**Back up and check now** requests a single snapshot from the store and checks that exact Box folder and manifest. A failed upload or a missing receipt stops the case. The button is disabled during another investigation and in offline review. Owner complaints and scheduled checks also require fresh snapshots. Unsupported complaints stop locally. The board groups consecutive matching patrol failures.
+**Check now** requests a single snapshot from the store and checks that exact Box folder and manifest. A failed upload or a missing receipt stops the case. The button is disabled during another investigation and in offline review. Owner complaints and scheduled checks also require fresh snapshots. Unsupported complaints stop locally. The board groups consecutive matching patrol failures.
 
 **Automatic selection** uses the timestamp in each completed backup folder. The agent saves the verifier observations for unmodified checkout attempts under `Whodunit/Checks` in Box. The most recent check for that folder must show two passes with the same cart, amounts, receipt and manifest SHA-256. Neither control orders nor successful reversions qualify. A failed recheck supersedes a previous pass. Backup labels and model output have no vote. The board identifies the reference and the check that qualified it.
 
@@ -157,7 +157,7 @@ flyctl sprites services register -o "$ORG" "$AGENT" http --port 8080 --cwd "$ROO
 flyctl sprites info -o "$ORG" "$AGENT"
 ```
 
-Open the authenticated URL as an admin. Use **Back up and check now** before any updates. Wait for two passes before changing plugins on the demo store. For a later test, change the demo plugins and use the button again. Use **New case** for a complaint to take a fresh backup and investigate it. The command-line equivalents are below.
+Open the authenticated URL as an admin. Use **Check now** before any updates. Wait for two passes before changing plugins on the demo store. For a later test, change the demo plugins and use the button again. Use **New case** for a complaint to take a fresh backup and investigate it. The command-line equivalents are below.
 
 ```bash
 flyctl sprites exec -o "$ORG" -s "$AGENT" --no-port-forward -- "$ROOT/.venv/bin/python" "$ROOT/app/casebook.py" --backup

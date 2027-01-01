@@ -113,7 +113,12 @@ def create_app(org, fly, run=owner.main, *, desktop=None):
 
     @app.get("/static/{asset}")
     def interface(asset: str):
-        if asset not in {"base.css", "inter.woff2", "inter-license.txt", "mark.svg"}:
+        if asset not in {
+            "base.css",
+            "schibsted-grotesk.woff2",
+            "schibsted-grotesk-license.txt",
+            "mark.svg",
+        }:
             raise HTTPException(404)
         return FileResponse(ROOT.parents[1] / "static" / asset)
 

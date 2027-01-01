@@ -75,7 +75,9 @@ def exercise(desktop=None):
                     DEMO_ORG if desktop else "test"
                 )
                 page.evaluate("document.fonts.ready")
-                assert page.evaluate("document.fonts.check('14px Inter')")
+                assert page.evaluate(
+                    "document.fonts.check('14px \"Schibsted Grotesk\"')"
+                )
                 assert page.locator(".brand img").evaluate("el=>el.naturalWidth>0")
                 phase = page.locator("#phase")
                 if desktop:

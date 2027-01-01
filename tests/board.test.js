@@ -144,7 +144,7 @@ test("a connected shop keeps its own view, fix and wording", () => {
     },
   });
   const html = page.board.innerHTML;
-  assert.match(html, /Guest Offers<\/b> · 1\.1 → 1\.0/);
+  assert.match(html, /Guest Offers<\/b>, back from 1\.1 to 1\.0/);
   assert.match(html, /shop\.example\/wp-admin\/tools\.php\?page=whodunit/);
   assert.doesNotMatch(html, /app\.box\.com|Scenario replay/);
   assert.equal(page.backup.hidden, true);
@@ -186,7 +186,7 @@ test("a single button click submits only a fixed action and selects its case", a
   });
   await Promise.all([page.backup.onclick(), page.backup.onclick()]);
   assert.deepEqual(urls, ["/api/backup-and-check", "/api/board?mine=0"]);
-  assert.match(page.board.innerHTML, /On-demand backup and checkout/);
+  assert.match(page.board.innerHTML, /You asked for a check/);
   assert.match(page.board.innerHTML, /Verified backup/);
   assert.equal(page.backup.disabled, false);
 });
@@ -231,7 +231,7 @@ test("actual model and trial ids are shown in the repair review", () => {
   const page = board(c);
   assert.match(page.board.innerHTML, /a\/real-model/);
   assert.match(page.board.innerHTML, /&lt;a&gt;/);
-  assert.match(page.board.innerHTML, /Passed trials 5, 6/);
+  assert.match(page.board.innerHTML, /Checkout worked in runs 5 and 6/);
 });
 test("owner can ask about checkout evidence without making a new request", async () => {
   const c = sample();
@@ -432,7 +432,7 @@ test("a report without recordings omits the player and keeps notes collapsible",
   const html = board(c).board.innerHTML;
   assert.doesNotMatch(html, /class="reel"|class="score"/);
   assert.match(html, /No checkout attempted/);
-  assert.match(html, /<details class="notes record"><summary>/);
+  assert.match(html, /<details class="notes record" open><summary>/);
 });
 test("case video opens on the latest failure and offers the verified clip separately", () => {
   const c = sample();
@@ -452,9 +452,17 @@ test("case video opens on the latest failure and offers the verified clip separa
   );
   const html = board(c).board.innerHTML;
   assert.match(html, /class="sheet finding"/);
-  assert.match(html, /class="poster" data-run="2"/);
-  assert.match(html, /data-run="4">.*Watch fix in lab/);
-  assert.match(html, /aria-label="Next runs"/);
+  assert.match(html, /class="poster" data-play="2"/);
+  assert.match(html, /data-play="4">Watch fix in lab/);
+  const steps = [...html.matchAll(/<li class="(\w+)"><h3>(.*?)<\/h3>/g)];
+  assert.deepEqual(
+    steps.map(([, tone, name]) => [tone, name]),
+    [
+      ["pass", "Before the plugin changes"],
+      ["fail", "The shop as it is now"],
+      ["pass", "Without Any"],
+    ],
+  );
   assert.match(html, /data-clip="3" aria-label="Next clip"/);
   assert.match(html, /3 of 5 runs passed/);
 });
@@ -518,7 +526,7 @@ test("answers from store data never blame a plugin", () => {
     cards,
     runs: [{ n: 1, config: "Control", outcome: "explained", attempt: 1 }],
   }).board.innerHTML;
-  assert.match(told, /What the store data shows/);
+  assert.match(told, /The answer is in the store data/);
   assert.match(told, /Not tested/);
   assert.doesNotMatch(told, /class="score"|class="reel"|Guilty/);
 });
@@ -559,4 +567,44 @@ test("failure and fix play side by side", () => {
     const html = board({ ...c, ...change }).board.innerHTML;
     assert.doesNotMatch(html, /Watch fix in lab|Side by side|data-compare=/);
   }
+});
+
+test("the verdict is explained in plain words without hiding the exact finding", () => {
+  const solved = board(
+    lineup(["guilty", "cleared"], { detail: "Exact <verifier> wording." }),
+  ).board.innerHTML;
+  assert.match(
+    solved,
+    /stopped working after Guest Offers went from 1 to 2\. Undoing that change/,
+  );
+  assert.match(solved, /Exact &lt;verifier&gt; wording/);
+  // A pair is only described as one once the interaction was verified.
+  const pair = lineup(["guilty", "guilty"], { interaction_verified: true });
+  assert.match(board(pair).board.innerHTML, /Undoing either one made it work/);
+  pair.interaction_verified = undefined;
+  assert.doesNotMatch(board(pair).board.innerHTML, /Undoing either one/);
+  // One passing run is not enough to say that checkout works.
+  const once = sample();
+  once.verdict = "healthy";
+  once.detail = "Only one run finished.";
+  once.runs = [{ n: 1, config: "Latest", outcome: "pass", attempt: 1 }];
+  const html = board(once).board.innerHTML;
+  assert.doesNotMatch(html, /Both orders went through/);
+  assert.match(html, /<p>Only one run finished/);
+});
+test("lists show what happened and when, and mark the open case", () => {
+  const page = board(lineup(["guilty"], { started: 0 }));
+  assert.match(page.recent.innerHTML, /Guest Offers did it<small>01 Jan,/);
+  page.filter.value = "";
+  page.filter.oninput();
+  assert.match(page.files.innerHTML, /<b>Guest Offers did it<\/b>/);
+});
+test("notes show dates instead of internal copy names", () => {
+  const c = sample();
+  c.events = [
+    "Selected 20261231T204505Z-current because it passed checkout twice in check 20261231T204502Z-dcf0.",
+  ];
+  const html = board(c).board.innerHTML;
+  assert.match(html, /Selected the copy from 01 Jan 2027, 02:15 am IST/);
+  assert.doesNotMatch(html, /T204505Z|dcf0/);
 });
